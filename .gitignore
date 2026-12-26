@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+*.pyc
+
+# Media stays out of Git
+*.mp3
+*.wav
+*.mov
+*.MOV
+*.mp4
