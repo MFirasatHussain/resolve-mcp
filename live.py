@@ -17,20 +17,23 @@ sys.coinit_flags = 0  # Lets any of the server's threads use accessibility.
 import comtypes  # noqa: E402
 import comtypes.client  # noqa: E402
 
-TEMPLATE = Path(__file__).with_name("resolve_scripts") / "cut.lua"
+TEMPLATE = Path(__file__).with_name("resolve_scripts") / "edit.lua"
 SCRIPT = Path(
     r"C:\ProgramData\Blackmagic Design\DaVinci Resolve\Fusion\Scripts\Utility\resolve-mcp edit.lua"
 )
 IDLE = "-- resolve-mcp writes each edit here just before running it.\n"
 
-# What the script can show. The numbers match those in cut.lua.
+# What the script can show. The numbers match those in edit.lua.
 RUNNING, READY, DONE = 2, 3, 4
+SETTLE_SECONDS = 0.3  # How long a script may take to end after its last visible step.
 REASONS = {
-    5: "Nothing was cut: video track {track} has no clip at {seconds} seconds",
+    5: "Nothing was changed: video track {track} has no clip at {seconds} seconds",
     6: "Nothing was cut: video track {track} already has a cut at {seconds} seconds",
-    7: "Nothing was cut: video track {track} is locked",
-    8: "Nothing was cut: timelines with drop-frame timecode are not supported yet",
-    9: "Resolve did not make the cut. Check the timeline before trying again",
+    7: "Nothing was changed: video track {track}, or the track with that clip's sound, is locked",
+    8: "Nothing was changed: timelines with drop-frame timecode are not supported yet",
+    9: "Resolve did not make the edit as expected. Check the timeline before trying again",
+    10: "Nothing was changed: sound on that clip's track runs past its picture, so closing the gap would "
+        "cut into other clips. It can still be deleted if the gap is left open",
 }
 
 comtypes.client.GetModule("UIAutomationCore.dll")
@@ -46,12 +49,12 @@ class Resolve:
 
     def __init__(self) -> None:
         self.api = comtypes.client.CreateObject(uia.CUIAutomation, interface=uia.IUIAutomation)
-        windows = self.api.GetRootElement().FindAll(
+        # FindAll would go on to ask every other window, which can take seconds.
+        self.window = self.api.GetRootElement().FindFirst(
             uia.TreeScope_Children, self.where(uia.UIA_ClassNamePropertyId, "UiMainWindowImp")
         )
-        if windows.Length == 0:
+        if not self.window:
             raise ValueError("DaVinci Resolve has no project open. Open one, then try again")
-        self.window = windows.GetElement(0)
         self.handle = self.window.CurrentNativeWindowHandle
         if user32.IsIconic(wintypes.HWND(self.handle)):
             raise ValueError("The Resolve window is minimized. Bring it back, then try again")
@@ -126,30 +129,60 @@ def wait_for(resolve: Resolve, accepted: set[int], seconds: float) -> int | None
     return None
 
 
+def wait_until_finished(resolve: Resolve, status: int | None) -> None:
+    """Wait for the script to clear its last number and end.
+
+    Resolve ignores a script that is started while another is still running, so
+    without this a second edit right after the first would not happen.
+    """
+    deadline = time.monotonic() + 2
+    while status and resolve.status() == status and time.monotonic() < deadline:
+        time.sleep(0.02)
+    time.sleep(SETTLE_SECONDS)
+
+
 def cut(seconds: float, track: int = 1) -> str:
     """Cut the open timeline and return the name of its project."""
     if seconds <= 0:
         raise ValueError("The cut must be after the start of the timeline")
+    return edit("cut", seconds, track)
+
+
+def delete(seconds: float, track: int = 1, close_gap: bool = True) -> str:
+    """Delete the clip at this time, with its sound, and return the project's name."""
+    if seconds < 0:
+        raise ValueError("The time must be inside the timeline, which starts at 0")
+    return edit("delete", seconds, track, close_gap)
+
+
+def edit(action: str, seconds: float, track: int, close_gap: bool = False) -> str:
+    """Run one edit in Resolve and return the name of its project."""
     if track < 1:
         raise ValueError("Video tracks are numbered from 1")
+    values = {
+        "ACTION": f'"{action}"', "SECONDS": repr(float(seconds)), "TRACK": str(int(track)),
+        "CLOSE_GAP": "true" if close_gap else "false",
+    }
     with one_at_a_time:
         resolve = Resolve()
         script = TEMPLATE.read_text(encoding="utf-8")
-        script = script.replace("--[[SECONDS]]", repr(float(seconds))).replace("--[[TRACK]]", str(int(track)))
+        for name, value in values.items():
+            script = script.replace(f"--[[{name}]]", value)
         SCRIPT.parent.mkdir(parents=True, exist_ok=True)
         SCRIPT.write_text(script, encoding="utf-8")
         try:
             resolve.press("Workspace", "Scripts", SCRIPT.stem)
             if not wait_for(resolve, {RUNNING}, 3):
-                raise ValueError("The edit script did not start, so nothing was cut. Is a timeline open?")
+                raise ValueError("The edit script did not start, so nothing was changed. Is a timeline open?")
         finally:
-            # Clicking the menu item by hand should not repeat the last cut.
+            # Clicking the menu item by hand should not repeat the last edit.
             SCRIPT.write_text(IDLE, encoding="utf-8")
-        status = wait_for(resolve, {READY, *REASONS}, 3)
+        status = wait_for(resolve, {READY, DONE, *REASONS}, 5)
         if status == READY:
             resolve.press("Timeline", "Razor")
             status = wait_for(resolve, {DONE, *REASONS}, 5)
+        wait_until_finished(resolve, status)
         if status != DONE:
-            reason = REASONS.get(status, "Resolve did not confirm the cut. Check the timeline before trying again")
+            reason = REASONS.get(status, "Resolve did not confirm the edit. Check the timeline before trying again")
             raise ValueError(reason.format(seconds=f"{seconds:g}", track=track))
         return resolve.window.CurrentName.removeprefix("DaVinci Resolve - ")

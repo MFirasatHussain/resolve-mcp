@@ -20,6 +20,7 @@ from pathlib import Path
 import imageio_ffmpeg
 
 import live
+import server
 from live import uia
 
 PREFIX = "resolve-mcp test "
@@ -133,6 +134,7 @@ project:GetCurrentTimeline():SetName("{token} " .. text .. " end")
     try:
         resolve.press("Workspace", "Scripts", live.SCRIPT.stem)
         wait(lambda: timeline_name().startswith(token), 8, "the script to report")
+        time.sleep(live.SETTLE_SECONDS)
     finally:
         live.SCRIPT.write_text(live.IDLE, encoding="utf-8")
     text = timeline_name().removeprefix(token).removesuffix("end").strip()
@@ -171,17 +173,53 @@ def build_timeline() -> None:
     assert count == "3", count
 
 
-def clips(kind: str = "video", track: int = 1) -> list[tuple[int, int]]:
-    """Each clip's start and end, in frames from the start of the timeline."""
-    text = run(f"""
-        local timeline, parts = project:GetCurrentTimeline(), {{}}
+def layout() -> dict[str, str]:
+    """Each track's clips as start-end, in frames from the start of the timeline.
+
+    For example {"V1": "0-144 144-288", "A1": "0-144"}. A locked track's name ends in "x".
+    """
+    text = run("""
+        local timeline, parts = project:GetCurrentTimeline(), {}
         local zero = timeline:GetStartFrame()
-        for _, clip in ipairs(timeline:GetItemListInTrack("{kind}", {track}) or {{}}) do
-            parts[#parts + 1] = string.format("%d-%d", clip:GetStart() - zero, clip:GetEnd() - zero)
+        for _, kind in ipairs({"video", "audio"}) do
+            for index = 1, timeline:GetTrackCount(kind) do
+                local lock = timeline:GetIsTrackLocked(kind, index) and "x" or ""
+                parts[#parts + 1] = "," .. kind:sub(1, 1):upper() .. index .. lock
+                for _, clip in ipairs(timeline:GetItemListInTrack(kind, index) or {}) do
+                    parts[#parts + 1] = string.format("%d-%d", clip:GetStart() - zero, clip:GetEnd() - zero)
+                end
+            end
         end
-        report(table.concat(parts, ","))
+        report(table.concat(parts, " "))
     """)
-    return [tuple(int(frame) for frame in part.split("-")) for part in text.split(",") if part]
+    tracks = (part.split() for part in text.split(",") if part.strip())
+    return {name: " ".join(places) for name, *places in tracks}
+
+
+def add_overlay_and_music() -> None:
+    """Put a picture on V2 and music on A2 that both cross the cuts on track 1."""
+    run("""
+        local timeline, pool = project:GetCurrentTimeline(), project:GetMediaPool()
+        local zero, clip = timeline:GetStartFrame(), timeline:GetItemListInTrack("video", 1)[1]:GetMediaPoolItem()
+        timeline:AddTrack("video")
+        timeline:AddTrack("audio", "mono")
+        local function add(kind, from, length)
+            pool:AppendToTimeline({{mediaPoolItem = clip, startFrame = 0, endFrame = length,
+                trackIndex = 2, recordFrame = zero + from, mediaType = kind}})
+        end
+        add(1, 250, 100)
+        add(2, 100, 140)
+    """)
+
+
+def undo(times: int) -> None:
+    for _ in range(times):
+        require_test_project().press("Edit", "Undo")
+        time.sleep(0.4)
+
+
+def same(found, expected) -> None:
+    assert found == expected, f"expected {expected}, found {found}"
 
 
 def refused(action, reason: str) -> None:
@@ -196,19 +234,65 @@ def refused(action, reason: str) -> None:
 
 def check_cut() -> None:
     build_timeline()
-    before = [(0, 144), (144, 288), (288, 432)]
-    after = [(0, 144), (144, 240), (240, 288), (288, 432)]
-    assert clips() == before, clips()
+    before, after = "0-144 144-288 288-432", "0-144 144-240 240-288 288-432"
+    same(layout(), {"V1": before, "A1": before})
     require_test_project()
     live.cut(10)
-    assert clips() == after, clips()
-    assert clips("audio") == after, clips("audio")
+    same(layout(), {"V1": after, "A1": after})
+    require_test_project()
+    live.cut(2)  # Straight after each other, as when several cuts are asked for at once.
+    live.cut(4)
+    after = "0-48 48-96 96-144 144-240 240-288 288-432"
+    same(layout(), {"V1": after, "A1": after})
     refused(lambda: live.cut(10), "already has a cut")
     refused(lambda: live.cut(60), "has no clip")
-    assert clips() == after, clips()
+    same(layout(), {"V1": after, "A1": after})
 
 
-CHECKS = [check_cut]
+def check_delete() -> None:
+    build_timeline()
+    add_overlay_and_music()
+    others = {"V2": "250-350", "A2": "100-240"}
+    full = "0-144 144-288 288-432"
+    before = {"V1": full, "A1": full, **others}
+    same(layout(), before)
+
+    require_test_project()
+    server.delete_clip(7, close_gap=False)  # The tool itself, as Claude calls it.
+    same(layout(), {"V1": "0-144 288-432", "A1": "0-144 288-432", **others})
+    refused(lambda: live.delete(7), "has no clip")
+    undo(1)  # Takes back the last layout(), which renamed the timeline.
+    undo(1)
+    same(layout(), before)
+
+    require_test_project()
+    live.delete(7)
+    undo(5)  # One, plus two for each of the two other tracks, as delete_clip promises.
+    same(layout(), before)
+    require_test_project()
+    live.delete(6)  # The first frame of the second clip.
+    closed = {"V1": "0-144 144-288", "A1": "0-144 144-288", **others}
+    same(layout(), closed)
+
+    # Sound that runs past its picture: closing the gap would eat into other clips.
+    run("""
+        local timeline = project:GetCurrentTimeline()
+        local sound = timeline:GetItemListInTrack("audio", 1)
+        local first = timeline:GetItemListInTrack("video", 1)[1]
+        timeline:DeleteClips({sound[1], sound[2]}, false)
+        project:GetMediaPool():AppendToTimeline({{mediaPoolItem = first:GetMediaPoolItem(), startFrame = 0,
+            endFrame = 144, trackIndex = 1, recordFrame = timeline:GetStartFrame() + 20, mediaType = 2}})
+        timeline:SetClipsLinked({first, timeline:GetItemListInTrack("audio", 1)[1]}, true)
+    """)
+    refused(lambda: live.delete(3), "if the gap is left open")
+    same(layout(), {**closed, "A1": "20-164"})
+
+    run('project:GetCurrentTimeline():SetTrackLock("audio", 1, true)')
+    refused(lambda: live.delete(3, close_gap=False), "is locked")
+    same(layout(), {"V1": "0-144 144-288", "A1x": "20-164", **others})
+
+
+CHECKS = [check_cut, check_delete]
 
 
 def finish(started: bool) -> None:

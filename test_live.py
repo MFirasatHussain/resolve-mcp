@@ -51,8 +51,8 @@ class FakeResolve:
         return self.showing.pop(0) if len(self.showing) > 1 else self.showing[0]
 
 
-def run_cut(fake: FakeResolve, seconds: float = 2.5, track: int = 3) -> tuple[str | None, str | None]:
-    """Run live.cut on the fake. Returns the project name and the error, one of them None."""
+def run_edit(fake: FakeResolve, edit) -> tuple[str | None, str | None]:
+    """Run a live edit on the fake. Returns the project name and the error, one of them None."""
     with tempfile.TemporaryDirectory() as folder:
         script = Path(folder) / "Utility" / live.SCRIPT.name
         with (
@@ -61,7 +61,7 @@ def run_cut(fake: FakeResolve, seconds: float = 2.5, track: int = 3) -> tuple[st
             patch.object(live, "time", FakeClock()),
         ):
             try:
-                result = live.cut(seconds, track), None
+                result = edit(), None
             except ValueError as error:
                 result = None, str(error)
             assert script.read_text(encoding="utf-8") == live.IDLE, "the script was not reset"
@@ -69,21 +69,50 @@ def run_cut(fake: FakeResolve, seconds: float = 2.5, track: int = 3) -> tuple[st
             return result
 
 
+def run_cut(fake: FakeResolve) -> tuple[str | None, str | None]:
+    return run_edit(fake, lambda: live.cut(2.5, 3))
+
+
 def check_good_cut() -> None:
     # None and 90 are what the label shows before the script starts.
     fake = FakeResolve([None, 90, live.RUNNING, live.RUNNING, live.READY], [live.READY, live.DONE])
     assert run_cut(fake) == ("My Project", None)
     assert fake.pressed == [MENU_SCRIPT, RAZOR], fake.pressed
-    assert "local SECONDS, TRACK = 2.5, 3\n" in fake.script_when_run
+    assert 'CLOSE_GAP = "cut", 2.5, 3, false\n' in fake.script_when_run
+
+
+def check_delete() -> None:
+    for close_gap, word in [(True, "true"), (False, "false")]:
+        fake = FakeResolve([None, live.RUNNING, live.DONE], [])
+        assert run_edit(fake, lambda: live.delete(0, 2, close_gap)) == ("My Project", None)
+        assert fake.pressed == [MENU_SCRIPT], "a delete must not press Razor"
+        assert f'CLOSE_GAP = "delete", 0.0, 2, {word}\n' in fake.script_when_run
+    for seconds, track, reason in [(-1, 1, "inside the timeline"), (1, 0, "numbered from 1")]:
+        with patch.object(live, "Resolve", side_effect=AssertionError("reached Resolve")):
+            try:
+                live.delete(seconds, track)
+            except ValueError as error:
+                assert reason in str(error), error
+            else:
+                raise AssertionError(f"Expected a refusal: {reason}")
+
+
+def check_waits_for_the_script_to_end() -> None:
+    """Resolve ignores a script started while the last one is still running."""
+    for number in (live.DONE, 5):
+        fake = FakeResolve([live.RUNNING, number, number, number, None], [])
+        run_edit(fake, lambda: live.delete(1))
+        assert fake.showing == [None], "returned while the script was still running"
 
 
 def check_refusals() -> None:
     words = {
         5: "video track 3 has no clip at 2.5 seconds",
         6: "video track 3 already has a cut at 2.5 seconds",
-        7: "video track 3 is locked",
+        7: "is locked",
         8: "drop-frame",
-        9: "did not make the cut",
+        9: "did not make the edit",
+        10: "if the gap is left open",
     }
     assert words.keys() == live.REASONS.keys(), "a status code has no test"
     for status, expected in words.items():
@@ -94,7 +123,7 @@ def check_refusals() -> None:
 
     # The script can also fail after Razor was pressed.
     fake = FakeResolve([live.RUNNING, live.READY], [live.READY, 9])
-    assert "did not make the cut" in run_cut(fake)[1]
+    assert "did not make the edit" in run_cut(fake)[1]
 
 
 def check_silence() -> None:
@@ -137,12 +166,14 @@ def check_numbers_match_lua() -> None:
     codes = dict(zip(names.split(", "), map(int, numbers.split(", ")), strict=True))
     assert codes == {
         "RUNNING": live.RUNNING, "READY": live.READY, "DONE": live.DONE,
-        "NO_CLIP": 5, "ALREADY_CUT": 6, "LOCKED": 7, "DROP_FRAME": 8, "FAILED": 9,
+        "NO_CLIP": 5, "ALREADY_CUT": 6, "LOCKED": 7, "DROP_FRAME": 8, "FAILED": 9, "OVERLAP": 10,
     }, codes
 
 
 def check_all() -> None:
     check_good_cut()
+    check_delete()
+    check_waits_for_the_script_to_end()
     check_refusals()
     check_silence()
     check_reading_the_label()

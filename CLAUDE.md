@@ -23,7 +23,7 @@ It takes about 5 seconds. "Tool ... failed" lines are expected; "All checks pass
 - Raise `ValueError` with a plain-English message; `server.py` turns it into a `ToolError`.
 - Subprocesses need `stdin=subprocess.DEVNULL`.
 - Each tool's docstring is what Claude reads to choose it, so keep it accurate.
-- Status numbers in `live.py` and `resolve_scripts/cut.lua` must match.
+- Status numbers in `live.py` and `resolve_scripts/edit.lua` must match.
 - Keep the code small. Update README.md and `test_server.py` with every tool change.
 
 ## Testing in the real Resolve
@@ -32,12 +32,14 @@ It takes about 5 seconds. "Tool ... failed" lines are expected; "All checks pass
 
 It opens Resolve if needed, makes a project named "resolve-mcp test ...", makes real edits on
 generated clips and compares the timeline frame by frame. It takes about 80 seconds from a closed
-Resolve. Exit code 3 means the user has a project open, so nothing was touched.
+Resolve, or 30 if a test project is already open. Exit code 3 means the user has a project open, so nothing was touched.
 
 - Every live edit needs a `check_...` function in its CHECKS list, covering a good edit, its linked
   sound, other tracks staying whole, and refusals. A feature that has not passed there is unproven.
 - Free Resolve quirks: menu scripts cannot write files. Timeline names cannot contain a colon.
   A new script file only shows in the menu after a restart, so reuse the existing one.
+  A script started while another is still running is ignored. Resolve's API closes gaps on every
+  unlocked track, so lock the others first. Each lock is an undo step (see Edit > History).
   Generated video needs `-pix_fmt yuv420p`, or Resolve imports only its sound.
 
 ## Safety

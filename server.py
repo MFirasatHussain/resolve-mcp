@@ -137,14 +137,41 @@ def cut_timeline(seconds: float, video_track: int = 1) -> dict[str, Any]:
     Use this when the user asks for a cut at a time. seconds counts from the
     start of the timeline, so "1 minute 5 seconds" is 65. It splits the clip on
     that video track, with its linked sound, and leaves other tracks whole. The
-    user does not need to click anything, and can undo it in Resolve with
-    Ctrl+Z. For several cuts, call it once per cut, one after another.
+    user does not need to click anything. To undo it in Resolve, press Ctrl+Z
+    once, plus twice for each other track, because the other tracks are locked
+    during the cut and those are steps too. For several cuts, call it once per cut, one after another.
     """
     try:
         project = live.cut(seconds, video_track)
     except ValueError as error:
         raise ToolError(str(error)) from error
     return {"project": project, "cut_at_seconds": seconds, "video_track": video_track}
+
+
+@server.tool()
+def delete_clip(seconds: float, video_track: int = 1, close_gap: bool = True) -> dict[str, Any]:
+    """Delete a clip from the timeline that is open in DaVinci Resolve right now.
+
+    Use this when the user asks to delete or remove the clip at a time. seconds
+    is any moment inside that clip, counted from the start of the timeline, so
+    "1 minute 5 seconds" is 65. Its linked sound goes too, and the source file
+    is kept.
+
+    With close_gap, later clips on that track and its sound's track move earlier
+    to fill the hole. Set it to false when the user wants an empty space there,
+    wants later clips to stay in time with the music, or is deleting an overlay
+    from track 2 or higher. Other tracks, such as music, never move.
+
+    The user does not need to click anything. To undo it in Resolve, press Ctrl+Z
+    once. If the gap was closed, add two presses for each other track, because
+    those are locked during the edit and that adds steps. Times after the clip change when the gap closes, so delete the
+    latest clip first when removing several.
+    """
+    try:
+        project = live.delete(seconds, video_track, close_gap)
+    except ValueError as error:
+        raise ToolError(str(error)) from error
+    return {"project": project, "deleted_clip_at_seconds": seconds, "video_track": video_track, "gap_closed": close_gap}
 
 
 if __name__ == "__main__":
