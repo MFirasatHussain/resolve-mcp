@@ -49,12 +49,17 @@ class Resolve:
 
     def __init__(self) -> None:
         self.api = comtypes.client.CreateObject(uia.CUIAutomation, interface=uia.IUIAutomation)
-        # FindAll would go on to ask every other window, which can take seconds.
-        self.window = self.api.GetRootElement().FindFirst(
-            uia.TreeScope_Children, self.where(uia.UIA_ClassNamePropertyId, "UiMainWindowImp")
-        )
-        if not self.window:
-            raise ValueError("DaVinci Resolve has no project open. Open one, then try again")
+        wanted = self.where(uia.UIA_ClassNamePropertyId, "UiMainWindowImp")
+        # During playback the window can be missing from the list for a moment.
+        deadline = time.monotonic() + 3
+        while True:
+            # FindAll would go on to ask every other window, which can take seconds.
+            self.window = self.api.GetRootElement().FindFirst(uia.TreeScope_Children, wanted)
+            if self.window:
+                break
+            if time.monotonic() > deadline:
+                raise ValueError("DaVinci Resolve has no project open. Open one, then try again")
+            time.sleep(0.1)
         self.handle = self.window.CurrentNativeWindowHandle
         if user32.IsIconic(wintypes.HWND(self.handle)):
             raise ValueError("The Resolve window is minimized. Bring it back, then try again")
@@ -171,6 +176,8 @@ def edit(action: str, seconds: float, track: int, close_gap: bool = False) -> st
         SCRIPT.parent.mkdir(parents=True, exist_ok=True)
         SCRIPT.write_text(script, encoding="utf-8")
         try:
+            # The script does not get going while the timeline is playing.
+            resolve.press("Playback", "Stop")
             resolve.press("Workspace", "Scripts", SCRIPT.stem)
             if not wait_for(resolve, {RUNNING}, 3):
                 raise ValueError("The edit script did not start, so nothing was changed. Is a timeline open?")

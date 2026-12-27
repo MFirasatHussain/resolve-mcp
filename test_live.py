@@ -13,6 +13,7 @@ import live
 
 MENU_SCRIPT = ("Workspace", "Scripts", live.SCRIPT.stem)
 RAZOR = ("Timeline", "Razor")
+STOP = ("Playback", "Stop")
 
 
 class FakeClock:
@@ -32,7 +33,7 @@ class FakeResolve:
     """Shows the next numbers each time a menu item is pressed."""
 
     def __init__(self, after_script: list, after_razor: list, fail_on: tuple | None = None) -> None:
-        self.replies = {MENU_SCRIPT: after_script, RAZOR: after_razor}
+        self.replies = {STOP: [None], MENU_SCRIPT: after_script, RAZOR: after_razor}
         self.fail_on = fail_on
         self.showing = [None]
         self.pressed = []
@@ -77,7 +78,7 @@ def check_good_cut() -> None:
     # None and 90 are what the label shows before the script starts.
     fake = FakeResolve([None, 90, live.RUNNING, live.RUNNING, live.READY], [live.READY, live.DONE])
     assert run_cut(fake) == ("My Project", None)
-    assert fake.pressed == [MENU_SCRIPT, RAZOR], fake.pressed
+    assert fake.pressed == [STOP, MENU_SCRIPT, RAZOR], fake.pressed
     assert 'CLOSE_GAP = "cut", 2.5, 3, false\n' in fake.script_when_run
 
 
@@ -85,7 +86,7 @@ def check_delete() -> None:
     for close_gap, word in [(True, "true"), (False, "false")]:
         fake = FakeResolve([None, live.RUNNING, live.DONE], [])
         assert run_edit(fake, lambda: live.delete(0, 2, close_gap)) == ("My Project", None)
-        assert fake.pressed == [MENU_SCRIPT], "a delete must not press Razor"
+        assert fake.pressed == [STOP, MENU_SCRIPT], "a delete must not press Razor"
         assert f'CLOSE_GAP = "delete", 0.0, 2, {word}\n' in fake.script_when_run
     for seconds, track, reason in [(-1, 1, "inside the timeline"), (1, 0, "numbered from 1")]:
         with patch.object(live, "Resolve", side_effect=AssertionError("reached Resolve")):
@@ -119,7 +120,7 @@ def check_refusals() -> None:
         fake = FakeResolve([live.RUNNING, status], [])
         project, error = run_cut(fake)
         assert project is None and expected in error, (status, error)
-        assert fake.pressed == [MENU_SCRIPT], "pressed Razor after the script refused"
+        assert fake.pressed == [STOP, MENU_SCRIPT], "pressed Razor after the script refused"
 
     # The script can also fail after Razor was pressed.
     fake = FakeResolve([live.RUNNING, live.READY], [live.READY, 9])
@@ -129,11 +130,11 @@ def check_refusals() -> None:
 def check_silence() -> None:
     """The script stops answering, or a menu item is missing."""
     for fake, expected, pressed in [
-        (FakeResolve([None], []), "did not start", [MENU_SCRIPT]),
-        (FakeResolve([live.RUNNING], []), "did not confirm", [MENU_SCRIPT]),
-        (FakeResolve([live.RUNNING, live.READY], [live.READY]), "did not confirm", [MENU_SCRIPT, RAZOR]),
-        (FakeResolve([], [], fail_on=MENU_SCRIPT), "no such item", [MENU_SCRIPT]),
-        (FakeResolve([live.RUNNING, live.READY], [], fail_on=RAZOR), "no such item", [MENU_SCRIPT, RAZOR]),
+        (FakeResolve([None], []), "did not start", [STOP, MENU_SCRIPT]),
+        (FakeResolve([live.RUNNING], []), "did not confirm", [STOP, MENU_SCRIPT]),
+        (FakeResolve([live.RUNNING, live.READY], [live.READY]), "did not confirm", [STOP, MENU_SCRIPT, RAZOR]),
+        (FakeResolve([], [], fail_on=MENU_SCRIPT), "no such item", [STOP, MENU_SCRIPT]),
+        (FakeResolve([live.RUNNING, live.READY], [], fail_on=RAZOR), "no such item", [STOP, MENU_SCRIPT, RAZOR]),
     ]:
         project, error = run_cut(fake)
         assert project is None and expected in error, (expected, error)
