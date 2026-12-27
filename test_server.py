@@ -17,6 +17,7 @@ from mcp import Client, StdioServerParameters
 
 import test_live
 import test_local_edit
+import test_voice_app
 
 SERVER = Path(__file__).with_name("server.py")
 CLICKS = [0.5, 1.0, 1.75, 2.5, 3.25]
@@ -125,4 +126,5 @@ async def main() -> None:
 
 test_live.check_all()
 test_local_edit.check_all()
+test_voice_app.check_all()
 asyncio.run(main())

@@ -82,6 +82,9 @@ def check_all() -> None:
 
     calls, shown = run("cut at 2 and 4", cut(2), cut(4))
     assert calls == [("cut_timeline", 2), ("cut_timeline", 4)] and shown.count("Done") == 2, shown
+    assert run("delete at 3", delete(3, video_track=2, close_gap=False))[1] == (
+        "Done: delete the clip at 3 seconds on track 2, leaving the gap"
+    )
     # Deletes go from the end backwards. Mixed edits keep the order they were said in.
     assert run("delete at 3 and 9", delete(3), delete(9))[0] == [("delete_clip", 9), ("delete_clip", 3)]
     assert run("cut at 3, delete at 9", cut(3), delete(9))[0] == [("cut_timeline", 3), ("delete_clip", 9)]

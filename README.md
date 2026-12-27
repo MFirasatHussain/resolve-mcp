@@ -41,7 +41,18 @@ menus, and not yet with drop-frame timecode.
 
 ## Without Claude
 
-`local_edit.py` does the same live edits with a small model on this computer:
+`voice_app.py` is a small window for editing by voice. Press the button, say an edit, and press again.
+Speech, model and edits all stay on this computer:
+
+```powershell
+.venv\Scripts\pythonw voice_app.py
+```
+
+Whisper `base.en` turns speech into text. Download it once with
+`.venv\Scripts\python -c "from faster_whisper import download_model; download_model('base.en')"`.
+For another size, download that and set `VOICE_DAVINCI_WHISPER`.
+
+`local_edit.py` does the same with typed requests, and the window uses it too:
 
 ```powershell
 .venv\Scripts\python local_edit.py "cut at 2, 4 and 6 seconds"
@@ -52,7 +63,7 @@ With no request it asks for one after another. It needs [Ollama](https://ollama.
 exists only on Firasat's laptop and is not in Git. To use another version of it, set
 `RESOLVE_LOCAL_MODEL`. The model only picks from `cut_timeline` and `delete_clip`, and a new
 tool needs new training. Code then refuses undo, edits without a time, repeated edits and more than
-10 at once. Requests are typed, and each one stands alone: it does not remember the last.
+10 at once. Each request stands alone: it does not remember the last.
 
 ## Files
 
@@ -61,11 +72,13 @@ tool needs new training. Code then refuses undo, edits without a time, repeated 
 - `timeline.py`: writes the timeline file, with no MCP code in it.
 - `live.py` and `resolve_scripts/edit.lua`: make live edits, with no MCP code in them.
 - `local_edit.py`: lets a local model use the server's live edits.
+- `voice_app.py`: the window that listens and passes what it hears to `local_edit.py`.
 - `local_prompt.txt`: the exact prompt the local model was trained on. Do not edit it without training again.
 - `spoken_times.py`: turns spoken times into seconds for the local model.
-- `test_server.py`: starts the server and calls the tools. Runs `test_live.py` and `test_local_edit.py` first.
+- `test_server.py`: starts the server and calls the tools. Runs the other tests below first.
 - `test_live.py`: checks the live-edit code against a fake Resolve, never the real one.
 - `test_local_edit.py`: checks `local_edit.py` with the model's replies made up.
+- `test_voice_app.py`: checks `voice_app.py` without a microphone, Whisper or a window.
 - `live_check.py`: makes real edits in the real Resolve, in a throwaway project.
 
 ## Setup

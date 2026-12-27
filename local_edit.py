@@ -103,6 +103,14 @@ def plan_edits(request: str, message: dict) -> list[tuple[str, dict]]:
     return edits
 
 
+def describe(name: str, arguments: dict) -> str:
+    """An edit in plain words, such as "cut at 5 seconds on track 2"."""
+    text = f"{'cut' if name == 'cut_timeline' else 'delete the clip'} at {arguments['seconds']:g} seconds"
+    if arguments.get("video_track", 1) != 1:
+        text += f" on track {arguments['video_track']}"
+    return text if arguments.get("close_gap", True) else text + ", leaving the gap"
+
+
 async def run_request(client: Client, request: str) -> list[str]:
     """Do what the request asks. Returns lines to show the user."""
     check_request(request)
@@ -112,7 +120,7 @@ async def run_request(client: Client, request: str) -> list[str]:
         return [message.get("content", "").strip() or "The model did not choose an edit."]
     lines = []
     for number, (name, arguments) in enumerate(edits, 1):
-        shown = f"{name}({', '.join(f'{key}={value}' for key, value in arguments.items())})"
+        shown = describe(name, arguments)
         result = await client.call_tool(name, arguments)
         if result.is_error:
             lines.append(f"Failed: {shown}: {result.content[0].text}")
