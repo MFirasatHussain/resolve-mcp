@@ -26,8 +26,23 @@ It takes about 5 seconds. "Tool ... failed" lines are expected; "All checks pass
 - Status numbers in `live.py` and `resolve_scripts/cut.lua` must match.
 - Keep the code small. Update README.md and `test_server.py` with every tool change.
 
+## Testing in the real Resolve
+
+    D:/resolve-mcp/.venv/Scripts/python.exe live_check.py
+
+It opens Resolve if needed, makes a project named "resolve-mcp test ...", makes real edits on
+generated clips and compares the timeline frame by frame. It takes about 80 seconds from a closed
+Resolve. Exit code 3 means the user has a project open, so nothing was touched.
+
+- Every live edit needs a `check_...` function in its CHECKS list, covering a good edit, its linked
+  sound, other tracks staying whole, and refusals. A feature that has not passed there is unproven.
+- Free Resolve quirks: menu scripts cannot write files. Timeline names cannot contain a colon.
+  A new script file only shows in the menu after a restart, so reuse the existing one.
+  Generated video needs `-pix_fmt yuv420p`, or Resolve imports only its sound.
+
 ## Safety
 
-- `cut_timeline` and `live.cut` edit the user's real open project. Never call them with a
-  valid time unless the user is present and asked for it. Test them with fakes.
+- Live edits change whatever project is open. Outside a request from the user, make them only
+  through `live_check.py`, which refuses any project not named "resolve-mcp test ...".
+  Never weaken that check, and never open, close, change or delete the user's projects.
 - Never commit media files or timelines.

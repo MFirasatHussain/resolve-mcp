@@ -3,30 +3,33 @@
 Autopilot takes the first unchecked item under Next. It may reorder, split or add items,
 and gives the reason in PROGRESS.md. To steer it, edit this file on the `auto/dev` branch.
 
+Firasat asked for real features, not test work. Every item here must be something he can
+ask for by voice and see happen. Tests come with a feature, never as an item of their own.
+
 ## Next
 
-- [ ] `preview_cuts`: render a small, rough MP4 of the clips cut to the song with ffmpeg, so cuts can
-      be judged before importing anything. Fully testable without Resolve.
-- [ ] Word-by-word titles on the beat in `make_timeline`.
-- [ ] Punch-ins on chosen clips in `make_timeline`.
-- [ ] 50% slow motion on chosen clips in `make_timeline`.
-- [ ] Logo drops in `make_timeline`.
+Edits on the open timeline, by voice:
 
-## Needs Firasat at the computer
-
-These change a live timeline, so autopilot can write them with fakes but cannot prove they work.
-
-- [ ] Delete a clip by voice.
-- [ ] Trim a clip by voice.
-- [ ] Live cuts on drop-frame timelines.
+- [ ] Delete the clip at a time, with a choice to close the gap or leave it.
+- [ ] Trim the start or end of a clip.
+- [ ] Cut the open timeline to the beat: put the approved cuts from `suggest_cuts` into it in one go.
+- [ ] Punch in on a clip (zoom), and set it back.
+- [ ] Add a title at a time, then word by word on the beat.
+- [ ] Undo the last voice edit.
+- [ ] 50% slow motion on a clip.
+- [ ] Logo drop at a time.
+- [ ] Live edits on drop-frame timelines.
 
 ## Ideas
 
+- Say what is on the timeline: clips, times and tracks, so "the third clip" works.
+- Move a clip, or swap two clips.
+- `preview_cuts`: a small, rough MP4 of the clips cut to the song.
+- The same titles, punch-ins and slow motion in `make_timeline`.
 - Choose cuts by tempo and downbeats, not only by hit strength.
 - Start clips somewhere other than their first frame.
-- Tests for `Resolve.press` with fake menus: menus close again and the user's window comes back to the front.
 
 ## Done
 
-- [x] Tests for the live-cut code using a fake Resolve window: each status code gives the right
-      message, and the script is always reset afterwards.
+- [x] Live test in the real Resolve (`live_check.py`), using a throwaway project.
+- [x] Tests for the live-cut code using a fake Resolve window.

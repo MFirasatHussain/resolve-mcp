@@ -3,6 +3,15 @@
 Newest first. Each run adds: what changed, why it was chosen, how it was tested, what
 is not proven, and anything to try by hand.
 
+## 2026-12-27: Live tests in the real Resolve, and a new direction
+
+- **Changed:** added `live_check.py`. It cuts a real timeline in the real Resolve, in a throwaway project.
+- **Why:** Firasat wants real features proven in Resolve, even when he is away. The roadmap now puts
+  voice edits on the open timeline first.
+- **Tested:** passed starting from a closed Resolve. The cut was on the exact frame in picture and sound,
+  and two bad requests were refused. With a pretend user project open, it stopped and pressed nothing.
+- **Not proven:** running while Windows is locked.
+
 ## 2026-12-27: Tests for live cuts
 
 - **Changed:** added `test_live.py`, which `test_server.py` now runs first. It runs `live.cut` against a

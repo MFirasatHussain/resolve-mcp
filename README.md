@@ -36,6 +36,7 @@ menus, and not yet with drop-frame timecode.
 - `live.py` and `resolve_scripts/cut.lua`: make live cuts, with no MCP code in them.
 - `test_server.py`: starts the server and calls the tools. Runs `test_live.py` first.
 - `test_live.py`: checks the live-cut code against a fake Resolve, never the real one.
+- `live_check.py`: makes real edits in the real Resolve, in a throwaway project.
 
 ## Setup
 
@@ -47,5 +48,4 @@ python -m venv .venv
 
 ## Next
 
-1. Word-by-word titles on the beat.
-2. Punch-ins, 50% slow motion and logo drops.
+See `ROADMAP.md`.
