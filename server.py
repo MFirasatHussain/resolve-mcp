@@ -13,6 +13,8 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
 import beats
+import live
+import timeline
 
 server = MCPServer("resolve-mcp")
 
@@ -42,25 +44,107 @@ def find_beats(audio_path: str, sensitivity: float = 1.0) -> dict[str, Any]:
 
 
 @server.tool()
-def suggest_cuts(audio_path: str, clip_count: int, fps: float = 30.0, min_gap_seconds: float = 0.25) -> dict[str, Any]:
+def suggest_cuts(
+    audio_path: str,
+    clip_count: int,
+    start_seconds: float = 0.0,
+    end_seconds: float | None = None,
+    fps: float = 30.0,
+    min_gap_seconds: float = 0.25,
+) -> dict[str, Any]:
     """Suggest where to cut between clips so each cut lands on a musical hit.
 
     Only suggests: it changes nothing in Resolve. Show the cuts to the user and
     get a yes before using them. It may return fewer cuts than requested if the
     song does not have enough hits.
+
+    To use only part of the song, set start_seconds and end_seconds. Without
+    them it uses the whole song. In the result, song_seconds is the position in
+    the song, while edit_seconds and edit_frame count from the section's start.
     """
     if clip_count < 2:
         raise ToolError("clip_count must be at least 2")
     if fps <= 0:
         raise ToolError("fps must be above 0")
     samples = load_audio(audio_path)
+    song_length = len(samples) / beats.SAMPLE_RATE
+    if end_seconds is None:
+        end_seconds = song_length
+    if start_seconds < 0 or end_seconds > song_length + 0.01:
+        raise ToolError(f"The section must be inside the song, which is {song_length:.2f} seconds long")
+    if end_seconds - start_seconds < 1:
+        raise ToolError("end_seconds must be at least 1 second after start_seconds")
+
+    # Hits are judged against the section alone, so a quiet part still gets cuts.
+    # Starting on a whole analysis step keeps hit strengths the same as in the full song.
+    first_sample = round(start_seconds * beats.SAMPLE_RATE / beats.HOP) * beats.HOP
+    start_seconds = first_sample / beats.SAMPLE_RATE
+    samples = samples[first_sample:int(end_seconds * beats.SAMPLE_RATE)]
     duration = len(samples) / beats.SAMPLE_RATE
     cuts = beats.choose_cuts(beats.find_hits(samples), clip_count, duration, min_gap_seconds)
     return {
         "cuts_requested": clip_count - 1,
         "cuts_found": len(cuts),
-        "cuts": [{"seconds": time, "frame": round(time * fps)} for time in cuts],
+        "section": {"start_seconds": round(start_seconds, 3), "end_seconds": round(end_seconds, 3)},
+        "cuts": [
+            {
+                "song_seconds": round(start_seconds + time, 3),
+                "edit_seconds": time,
+                "edit_frame": round(time * fps),
+            }
+            for time in cuts
+        ],
     }
+
+
+@server.tool()
+def make_timeline(
+    name: str,
+    clip_paths: list[str],
+    cut_frames: list[int],
+    audio_path: str,
+    start_seconds: float = 0.0,
+    end_seconds: float | None = None,
+    fps: int = 30,
+    width: int = 1080,
+    height: int = 1920,
+) -> dict[str, Any]:
+    """Write a timeline file for DaVinci Resolve, with the clips cut to the song.
+
+    Only call this after the user has approved the cuts. cut_frames are the
+    edit_frame values from suggest_cuts, and clip_paths needs one more entry
+    than cut_frames, in playing order. Use the same section and fps as in
+    suggest_cuts. Each clip plays from its beginning, without its own sound.
+    The default size is vertical video.
+
+    This does not open or change Resolve. Tell the user to import the file with
+    File > Import > Timeline.
+    """
+    try:
+        if end_seconds is None:
+            end_seconds = float(timeline.probe(audio_path)["seconds"])
+        return timeline.write_timeline(
+            name, clip_paths, cut_frames, audio_path, start_seconds, end_seconds, fps, (width, height)
+        )
+    except ValueError as error:
+        raise ToolError(str(error)) from error
+
+
+@server.tool()
+def cut_timeline(seconds: float, video_track: int = 1) -> dict[str, Any]:
+    """Cut the timeline that is open in DaVinci Resolve right now.
+
+    Use this when the user asks for a cut at a time. seconds counts from the
+    start of the timeline, so "1 minute 5 seconds" is 65. It splits the clip on
+    that video track, with its linked sound, and leaves other tracks whole. The
+    user does not need to click anything, and can undo it in Resolve with
+    Ctrl+Z. For several cuts, call it once per cut, one after another.
+    """
+    try:
+        project = live.cut(seconds, video_track)
+    except ValueError as error:
+        raise ToolError(str(error)) from error
+    return {"project": project, "cut_at_seconds": seconds, "video_track": video_track}
 
 
 if __name__ == "__main__":

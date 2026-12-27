@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "resolve-mcp": {
+      "command": "D:\\resolve-mcp\\.venv\\Scripts\\python.exe",
+      "args": ["D:\\resolve-mcp\\server.py"]
+    }
+  }
+}

@@ -2,6 +2,9 @@
 __pycache__/
 *.pyc
 
+# Timeline files made by make_timeline
+timelines/
+
 # Media stays out of Git
 *.mp3
 *.wav
