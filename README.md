@@ -39,14 +39,29 @@ Resolve must be open with a timeline, not minimized, and with no dialog showing.
 It comes to the front for a moment. This works on Windows with Resolve's English
 menus, and not yet with drop-frame timecode.
 
+## Without Claude
+
+`local_edit.py` does the same live edits with a small model on this computer:
+
+```powershell
+.venv\Scripts\python local_edit.py "cut at 2, 4 and 6 seconds"
+```
+
+With no request it asks for one after another. It needs [Ollama](https://ollama.com) running with
+`qwen3.5:4b`. To use another model, set `RESOLVE_LOCAL_MODEL`. The model only picks from
+`cut_timeline` and `delete_clip`. Code then refuses undo, edits without a time, repeated edits and
+more than 10 at once. Requests are typed, and each one stands alone: it does not remember the last.
+
 ## Files
 
 - `server.py`: the MCP server. Each decorated function is one tool.
 - `beats.py`: the audio analysis, with no MCP code in it.
 - `timeline.py`: writes the timeline file, with no MCP code in it.
 - `live.py` and `resolve_scripts/edit.lua`: make live edits, with no MCP code in them.
-- `test_server.py`: starts the server and calls the tools. Runs `test_live.py` first.
+- `local_edit.py`: lets a local model use the server's live edits.
+- `test_server.py`: starts the server and calls the tools. Runs `test_live.py` and `test_local_edit.py` first.
 - `test_live.py`: checks the live-edit code against a fake Resolve, never the real one.
+- `test_local_edit.py`: checks `local_edit.py` with the model's replies made up.
 - `live_check.py`: makes real edits in the real Resolve, in a throwaway project.
 
 ## Setup

@@ -1,6 +1,7 @@
 """Test live edits in the real DaVinci Resolve, inside a throwaway project.
 
 Run with: D:/resolve-mcp/.venv/Scripts/python.exe live_check.py
+With --local it instead checks local_edit.py, which needs Ollama and its model.
 
 It never edits the user's work. If one of their projects is open it stops
 with exit code 3 and changes nothing. Otherwise it makes a project named
@@ -11,6 +12,7 @@ Scripts in free Resolve cannot write files, so a script reports back by
 renaming the test timeline, whose name can be read above the viewer.
 """
 
+import asyncio
 import subprocess
 import sys
 import tempfile
@@ -18,8 +20,10 @@ import time
 from pathlib import Path
 
 import imageio_ffmpeg
+from mcp import Client, StdioServerParameters
 
 import live
+import local_edit
 import server
 from live import uia
 
@@ -292,7 +296,38 @@ def check_delete() -> None:
     same(layout(), {"V1": "0-144 144-288", "A1x": "20-164", **others})
 
 
+def check_local_model() -> None:
+    """Plain requests, through the small model and the MCP server, to the timeline. Needs Ollama."""
+    build_timeline()
+    add_overlay_and_music()
+    others = {"V2": "250-350", "A2": "100-240"}
+
+    async def requests() -> None:
+        server_file = StdioServerParameters(command=sys.executable, args=[str(local_edit.SERVER)])
+        async with Client(server_file) as client:
+            for request, main_track in [
+                ("cut at 2 and 4 seconds", "0-48 48-96 96-144 144-288 288-432"),
+                ("um can you split it at ten seconds please", "0-48 48-96 96-144 144-240 240-288 288-432"),
+                ("remove the clip at 3 seconds but leave the gap", "0-48 96-144 144-240 240-288 288-432"),
+                ("delete the clips at 5 and 11 seconds", "0-48 96-192 192-336"),
+                ("delete the last clip", "0-48 96-192 192-336"),
+                ("undo that", "0-48 96-192 192-336"),
+            ]:
+                require_test_project()
+                started = time.monotonic()
+                try:
+                    shown = await local_edit.run_request(client, request)
+                except ValueError as error:
+                    shown = [str(error)]
+                print(f"  {request!r}, {time.monotonic() - started:.1f} s: {'; '.join(shown)}", flush=True)
+                same(layout(), {"V1": main_track, "A1": main_track, **others})
+
+    asyncio.run(requests())
+
+
 CHECKS = [check_cut, check_delete]
+if "--local" in sys.argv:
+    CHECKS = [check_local_model]
 
 
 def finish(started: bool) -> None:

@@ -3,6 +3,17 @@
 Newest first. Each run adds: what changed, why it was chosen, how it was tested, what
 is not proven, and anything to try by hand.
 
+## 2026-12-27: Edit with a small local model
+
+- **Changed:** new `local_edit.py`. Qwen 3.5 4B, in Ollama, picks the tools and the MCP server makes the edits.
+- **Why:** Firasat asked for it, to work without Claude. The 35B model is too big to run beside Resolve here.
+- **Tested in the real Resolve:** `live_check.py --local`. Four plain requests made six correct edits, in 2 to 5
+  seconds each. "delete the last clip" and "undo that" changed nothing.
+- **Tool choice alone:** 22 of 23 trial requests were right. The miss was "undo that", which became
+  "delete the clip at 0". `local_edit.py` now stops undo and edits without a time before they reach Resolve.
+- **Memory:** 4.6 of 6 GB on the graphics card and 1.7 GB of RAM left, with an 18-second test timeline.
+- **Not proven:** a big project open at the same time, spoken input, and requests that need a look at the timeline.
+
 ## 2026-12-27: Delete a clip by voice
 
 - **Changed:** new tool `delete_clip`. It removes the clip at a time, with its sound, from the open timeline.
