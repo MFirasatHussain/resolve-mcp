@@ -11,3 +11,6 @@ timelines/
 *.mov
 *.MOV
 *.mp4
+
+# The downloaded local model
+model/

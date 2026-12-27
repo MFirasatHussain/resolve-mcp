@@ -1,6 +1,7 @@
 # resolve-mcp
 
-A small MCP server for editing video by voice with Claude and DaVinci Resolve.
+Edit video in free DaVinci Resolve by voice, on Windows. Use it as an MCP server with Claude, or as a small app
+that runs only on your computer.
 
 ## Tools
 
@@ -58,10 +59,16 @@ For another size, download that and set `VOICE_DAVINCI_WHISPER`.
 .venv\Scripts\python local_edit.py "cut at 2, 4 and 6 seconds"
 ```
 
-With no request it asks for one after another. It needs [Ollama](https://ollama.com) running with
-`voice-davinci-gemma`: Google's FunctionGemma 270M, trained on cut and delete requests. That model
-exists only on Firasat's laptop and is not in Git. To use another version of it, set
-`RESOLVE_LOCAL_MODEL`. The model only picks from `cut_timeline` and `delete_clip`, and a new
+With no request it asks for one after another. Both need [Ollama](https://ollama.com) with
+[our model](https://huggingface.co/FirWeights/voice-davinci-functiongemma-270m): Google's FunctionGemma 270M,
+trained on cut and delete requests. Get it once, about 300 MB:
+
+```powershell
+.venv\Scripts\hf download FirWeights/voice-davinci-functiongemma-270m Modelfile voice-davinci-functiongemma-270m-Q8_0.gguf --local-dir model
+ollama create voice-davinci-gemma -f model/Modelfile
+```
+
+To use another model, set `RESOLVE_LOCAL_MODEL`. The model only picks from `cut_timeline` and `delete_clip`, and a new
 tool needs new training. Code then refuses undo, edits without a time, repeated edits and more than
 10 at once. Each request stands alone: it does not remember the last.
 
@@ -89,6 +96,8 @@ python -m venv .venv
 .venv\Scripts\python -m pip install -r requirements.txt
 .venv\Scripts\python test_server.py
 ```
+
+To use it with Claude Code, put this folder's path in `.mcp.json`. It points to `D:\resolve-mcp` now.
 
 ## Next
 
