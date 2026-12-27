@@ -12,6 +12,7 @@ is not proven, and anything to try by hand.
   Silence and noise were refused. The microphone records.
 - **Tested in the real Resolve:** "Cut at 5 and 12 seconds, then delete the clip at 8 seconds", as computer speech
   through the window, made three correct edits on a real clip in 6.1 seconds.
+- **Look:** dark window with a round microphone button and a live waveform of the voice, drawn like an audio clip.
 - **Not proven:** a real voice, a noisy room, and starting Ollama when it is closed (only with a fake).
 
 ## 2026-12-27: A smaller local model, trained on our edits

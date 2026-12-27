@@ -73,6 +73,7 @@ tool needs new training. Code then refuses undo, edits without a time, repeated 
 - `live.py` and `resolve_scripts/edit.lua`: make live edits, with no MCP code in them.
 - `local_edit.py`: lets a local model use the server's live edits.
 - `voice_app.py`: the window that listens and passes what it hears to `local_edit.py`.
+- `voice_look.py`: draws the window's button and waveform. `voice_app.ico` is its icon.
 - `local_prompt.txt`: the exact prompt the local model was trained on. Do not edit it without training again.
 - `spoken_times.py`: turns spoken times into seconds for the local model.
 - `test_server.py`: starts the server and calls the tools. Runs the other tests below first.

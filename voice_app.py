@@ -8,6 +8,7 @@ Recordings stay in memory and are never saved.
 """
 
 import asyncio
+import ctypes
 import os
 import queue
 import re
@@ -16,6 +17,7 @@ import sys
 import threading
 import time
 import tkinter as tk
+import tkinter.font
 from pathlib import Path
 
 import numpy as np
@@ -24,13 +26,14 @@ from faster_whisper import WhisperModel
 from mcp import Client, StdioServerParameters
 
 import local_edit
+import voice_look as look
 
 WHISPER = os.environ.get("VOICE_DAVINCI_WHISPER", "base.en")
 RATE = 16000  # samples a second, what Whisper needs
 LONGEST_SECONDS = 30
 # Whisper writes what this looks like, so it helps with editing words and digits.
 HINT = "Cut at 5 and 12 seconds. Delete the clip at 8 seconds and leave the gap. Split track 2 at 1:15."
-IDLE, RECORDING, WORKING = "#2563eb", "#b91c1c", "#6b7280"
+IDLE, RECORDING, WORKING = "idle", "recording", "working"
 
 
 class Microphone:
@@ -38,11 +41,16 @@ class Microphone:
         self.parts = []
         try:
             self.stream = sounddevice.InputStream(
-                samplerate=RATE, channels=1, dtype="float32", callback=lambda data, *_: self.parts.append(data.copy()),
+                samplerate=RATE, blocksize=RATE // 25, channels=1, dtype="float32",
+                callback=lambda data, *_: self.parts.append(data.copy()),
             )
             self.stream.start()
         except sounddevice.PortAudioError as error:
             raise ValueError(f"The microphone did not work: {error}") from error
+
+    def levels(self) -> list[float]:
+        """How loud each moment was, from 0 to 1. The root makes quiet speech visible."""
+        return [min(1.0, float(np.sqrt(np.sqrt((part ** 2).mean()) * 3))) for part in self.parts]
 
     def stop(self) -> np.ndarray:
         self.stream.stop()
@@ -116,65 +124,145 @@ class Editor(threading.Thread):
                     self.show("problem", str(error))
 
 
+def result_lines(text: str) -> list[tuple[str, str, str]]:
+    """What local_edit.py reported, as (mark, color, words) to show."""
+    lines = []
+    for line in text.splitlines():
+        start, _, rest = line.partition(": ")
+        if start in ("Done", "Failed") and rest:
+            mark, shade = ("\u2713", look.GOOD) if start == "Done" else ("\u2715", look.BAD)
+            lines.append((mark, shade, rest[0].upper() + rest[1:]))
+        else:
+            lines.append(("", look.QUIET, line))
+    return lines
+
+
 class Window:
     def __init__(self) -> None:
+        ctypes.windll.shcore.SetProcessDpiAwareness(1)  # sharp text on high-resolution screens
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("VoiceDaVinci")  # its own taskbar icon
         self.root = root = tk.Tk()
+        self.scale = scale = root.winfo_fpixels("1i") / 96
+        fonts = tkinter.font.families()
+        self.font = next((f for f in ("Segoe UI Variable Text", "Segoe UI") if f in fonts), "Arial")
         root.title("Voice DaVinci")
-        root.configure(bg="#111827", padx=20, pady=16)
+        root.iconbitmap(default=str(Path(__file__).with_suffix(".ico")))
+        root.configure(bg=look.WINDOW, padx=self.px(18), pady=self.px(16))
         root.attributes("-topmost", True)  # Resolve comes to the front for each edit
         root.resizable(False, False)
-        self.button = tk.Button(
-            root, command=self.press, width=22, pady=14, font=("Segoe UI", 16, "bold"), fg="white",
-            relief="flat", activeforeground="white", disabledforeground="white", takefocus=False,
+        root.geometry(f"+{self.px(40)}+{self.px(120)}")  # over the media pool, not the viewer or the timeline
+        self.dark_title_bar()
+
+        self.button_size, self.clip_size = self.px(92), (self.px(400), self.px(72))
+        top = tk.Frame(root, bg=look.WINDOW)
+        top.pack(anchor="w")
+        self.button = tk.Label(top, bg=look.WINDOW, cursor="hand2", bd=0)
+        self.button.pack(side="left")
+        self.clip = tk.Label(top, bg=look.WINDOW, bd=0)
+        self.clip.pack(side="left", padx=(self.px(6), 0))
+        self.hint = tk.Label(top, bg=look.CLIP, fg=look.QUIET, font=(self.font, 11))
+        self.heard = tk.Label(
+            root, bg=look.WINDOW, fg=look.TEXT, font=(self.font, 13), justify="left", wraplength=self.px(484),
         )
-        self.button.pack(fill="x")
-        tk.Frame(root, width=420, bg="#111827").pack()  # keeps the window one width
-        self.heard = self.label("#f9fafb", 14, "Say, for example: cut at 5 and 12 seconds")
-        self.result = self.label("#9ca3af", 11, "")
+        self.results = tk.Frame(root, bg=look.WINDOW)
+
+        self.button.bind("<Button-1>", lambda _: self.press())
+        self.button.bind("<Enter>", lambda _: self.point(True))
+        self.button.bind("<Leave>", lambda _: self.point(False))
         root.bind("<space>", lambda _: self.press())
         self.microphone, self.messages, self.timer = Microphone(), queue.Queue(), None
-        self.set("Getting ready...", WORKING)
+        self.levels, self.hover = [], False
+        self.set(WORKING, "Getting ready")
         self.editor = Editor(lambda kind, text: self.messages.put((kind, text)))
         self.editor.start()
-        self.check_messages()
+        self.tick()
 
-    def label(self, color: str, size: int, text: str) -> tk.Label:
-        label = tk.Label(
-            self.root, text=text, fg=color, bg="#111827", font=("Segoe UI", size), wraplength=420, justify="left",
-        )
-        label.pack(anchor="w", pady=(12, 0))
-        return label
+    def px(self, size: float) -> int:
+        return round(size * self.scale)
 
-    def set(self, text: str, color: str) -> None:
-        self.state = color
-        self.button.config(
-            text=text, bg=color, activebackground=color, state="disabled" if color == WORKING else "normal",
-        )
+    def dark_title_bar(self) -> None:
+        self.root.update_idletasks()
+        window, on = ctypes.windll.user32.GetParent(self.root.winfo_id()), ctypes.c_int(1)
+        ctypes.windll.dwmapi.DwmSetWindowAttribute(ctypes.c_void_p(window), 20, ctypes.byref(on), 4)
+
+    def point(self, hover: bool) -> None:
+        self.hover = hover
+        self.draw()
+
+    def draw(self) -> None:
+        loudness = max(self.levels[-4:], default=0)
+        self.button.image = tk.PhotoImage(data=look.button(
+            self.button_size, self.state, time.monotonic() * 0.9, loudness, self.hover,
+        ))
+        self.clip.image = tk.PhotoImage(data=look.waveform(
+            *self.clip_size, self.scale, self.levels, self.state == RECORDING,
+        ))
+        self.button.config(image=self.button.image)
+        self.clip.config(image=self.clip.image)
+
+    def set(self, state: str, hint: str = "") -> None:
+        """Change what the window is doing. The hint sits in the empty clip."""
+        self.state = state
+        self.button.config(cursor="arrow" if state == WORKING else "hand2")
+        self.hint.config(text=hint)
+        if hint:
+            self.hint.place(in_=self.clip, relx=0.5, rely=0.5, anchor="center")
+        else:
+            self.hint.place_forget()
+        self.draw()
+
+    def show_heard(self, text: str) -> None:
+        self.heard.config(text=text)
+        self.heard.pack(anchor="w", padx=self.px(10), pady=(self.px(12), 0))
+
+    def show_results(self, lines: list[tuple[str, str, str]]) -> None:
+        for old in self.results.winfo_children():
+            old.destroy()
+        for mark, shade, words in lines:
+            row = tk.Frame(self.results, bg=look.WINDOW)
+            row.pack(anchor="w", pady=(self.px(3), 0))
+            if mark:
+                tk.Label(row, text=mark, bg=look.WINDOW, fg=shade, font=(self.font, 11, "bold")).pack(side="left", anchor="n")
+            tk.Label(
+                row, text=words, bg=look.WINDOW, fg=look.TEXT if shade == look.GOOD else shade,
+                font=(self.font, 11), justify="left", wraplength=self.px(450),
+            ).pack(side="left", padx=(self.px(4) if mark else 0, 0))
+        self.results.pack(anchor="w", padx=self.px(10), pady=(self.px(8), self.px(4)))
 
     def press(self) -> None:
         try:
             if self.state == IDLE:
                 self.microphone.start()
-                self.set("Listening... press to stop", RECORDING)
+                self.levels = []
+                self.heard.pack_forget()
+                self.results.pack_forget()
+                self.set(RECORDING)
                 self.timer = self.root.after(LONGEST_SECONDS * 1000, self.press)
             elif self.state == RECORDING:
                 self.root.after_cancel(self.timer)
-                self.set("Working...", WORKING)
+                self.levels = self.microphone.levels()
+                self.set(WORKING)
                 self.editor.recordings.put(self.microphone.stop())
         except ValueError as error:
             self.messages.put(("problem", str(error)))
 
-    def check_messages(self) -> None:
+    def tick(self) -> None:
+        """Thirty times a second: show news from the editor and keep the pictures moving."""
         while not self.messages.empty():
             kind, text = self.messages.get()
             if kind == "heard":
-                self.heard.config(text=f"“{text}”")
-                self.result.config(text="Editing...", fg="#9ca3af")
+                self.show_heard(text)
                 continue
-            if kind != "ready":
-                self.result.config(text=text, fg="#fca5a5" if kind == "problem" else "#86efac")
-            self.set("Press and speak", IDLE)
-        self.root.after(100, self.check_messages)
+            if kind == "problem":
+                self.show_results([("", look.BAD, text)])
+            elif kind == "result":
+                self.show_results(result_lines(text))
+            self.set(IDLE)
+        if self.state == RECORDING:
+            self.levels = self.microphone.levels()
+        if self.state != IDLE:
+            self.draw()
+        self.root.after(33, self.tick)
 
 
 if __name__ == "__main__":
