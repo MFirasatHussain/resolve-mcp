@@ -3,7 +3,8 @@
     .venv\\Scripts\\python local_edit.py "cut at 2, 4 and 6 seconds"
     .venv\\Scripts\\python local_edit.py            (asks for one request after another)
 
-The model runs in Ollama and only picks the tools. The edits go through server.py,
+The model is FunctionGemma 270M, trained on cut and delete requests. It runs in Ollama
+and only picks the tools. The edits go through server.py,
 the same MCP server Claude uses. What is printed comes from the tools, so the model
 cannot claim an edit that did not happen.
 """
@@ -19,9 +20,11 @@ from pathlib import Path
 
 from mcp import Client, StdioServerParameters
 
+from spoken_times import plain_seconds
+
 SERVER = Path(__file__).with_name("server.py")
-OLLAMA = "http://127.0.0.1:11434/api/chat"
-MODEL = os.environ.get("RESOLVE_LOCAL_MODEL", "qwen3.5:4b")
+OLLAMA = "http://127.0.0.1:11434/api/generate"
+MODEL = os.environ.get("RESOLVE_LOCAL_MODEL", "voice-davinci-gemma")
 TOOLS = ("cut_timeline", "delete_clip")
 MOST_EDITS = 10
 UNDO = re.compile(r"\b(undo|revert|take (that|it) back|put (that|it) back|bring (that|it) back)\b", re.I)
@@ -29,30 +32,45 @@ TIME = re.compile(
     r"\d|\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|\w+teen|twenty|thirty|forty|fifty|sixty"
     r"|half|minute|first|start|beginning)\b", re.I,
 )
-INSTRUCTIONS = """You edit the timeline that is open in DaVinci Resolve, using the tools.
-Make only the edits the user asked for, each one once, in the order they were said.
-You cannot see the timeline. If the user gives no time for an edit, never guess one: ask for it, without a tool.
-If the tools cannot do what was asked, say so in one short sentence, without a tool."""
+# The exact text the model was trained on, with its own short copy of the two tools.
+PROMPT = Path(__file__).with_name("local_prompt.txt")
+CALL = re.compile(r"call:(\w+)\{(.*?)\}")
 
 
-def ask_model(request: str, tools: list[dict], model: str = MODEL) -> dict:
-    """Send one request to Ollama and return the model's message."""
+def read_calls(reply: str) -> list[dict]:
+    """The edits in a reply such as "call:cut_timeline{seconds:5,video_track:1}"."""
+    calls = []
+    for name, inside in CALL.findall(reply):
+        arguments = {}
+        for pair in inside.split(","):
+            key, _, value = pair.partition(":")
+            try:
+                arguments[key] = json.loads(value)
+            except ValueError:
+                arguments[key] = value
+        calls.append({"function": {"name": name, "arguments": arguments}})
+    return calls
+
+
+def ask_model(request: str, model: str = MODEL) -> dict:
+    """Send one request to Ollama and return the model's text and the edits it chose."""
     body = {
         "model": model,
-        "messages": [{"role": "system", "content": INSTRUCTIONS}, {"role": "user", "content": request}],
-        "tools": tools,
+        "prompt": PROMPT.read_text(encoding="utf-8").replace("REQUEST", plain_seconds(request)),
+        "raw": True,
         "stream": False,
-        "think": False,
-        "options": {"temperature": 0, "num_ctx": 4096},
+        "options": {"temperature": 0, "num_ctx": 1024, "num_predict": 300},
     }
     call = urllib.request.Request(OLLAMA, json.dumps(body).encode(), {"Content-Type": "application/json"})
     try:
         with urllib.request.urlopen(call, timeout=120) as reply:
-            return json.load(reply)["message"]
+            text = json.load(reply)["response"]
     except urllib.error.HTTPError as error:
         raise ValueError(f"Ollama could not run {model}: {error.read().decode(errors='replace')[:200]}") from error
     except OSError as error:
         raise ValueError(f"Ollama did not answer. Is it running? ({error})") from error
+    calls = read_calls(text)
+    return {"content": "" if calls else text, "tool_calls": calls}
 
 
 def check_request(request: str) -> None:
@@ -88,13 +106,7 @@ def plan_edits(request: str, message: dict) -> list[tuple[str, dict]]:
 async def run_request(client: Client, request: str) -> list[str]:
     """Do what the request asks. Returns lines to show the user."""
     check_request(request)
-    offered = [
-        {"type": "function", "function": {
-            "name": tool.name, "description": tool.description, "parameters": tool.input_schema,
-        }}
-        for tool in (await client.list_tools()).tools if tool.name in TOOLS
-    ]
-    message = await asyncio.to_thread(ask_model, request, offered)
+    message = await asyncio.to_thread(ask_model, request)
     edits = plan_edits(request, message)
     if not edits:
         return [message.get("content", "").strip() or "The model did not choose an edit."]

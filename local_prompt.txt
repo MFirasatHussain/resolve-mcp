@@ -1,0 +1,5 @@
+<start_of_turn>developer
+You are a model that can do function calling with the following functions<start_function_declaration>declaration:cut_timeline{description:<escape>Cut at a time<escape>,parameters:{properties:{seconds:{description:<escape>Seconds<escape>,type:<escape>NUMBER<escape>},video_track:{description:<escape>Track<escape>,type:<escape>INTEGER<escape>}},required:[<escape>seconds<escape>,<escape>video_track<escape>],type:<escape>OBJECT<escape>}}<end_function_declaration><start_function_declaration>declaration:delete_clip{description:<escape>Delete a clip<escape>,parameters:{properties:{close_gap:{description:<escape>Gap<escape>,type:<escape>BOOLEAN<escape>},seconds:{description:<escape>Seconds<escape>,type:<escape>NUMBER<escape>},video_track:{description:<escape>Track<escape>,type:<escape>INTEGER<escape>}},required:[<escape>seconds<escape>,<escape>video_track<escape>,<escape>close_gap<escape>],type:<escape>OBJECT<escape>}}<end_function_declaration><end_of_turn>
+<start_of_turn>user
+REQUEST<end_of_turn>
+<start_of_turn>model

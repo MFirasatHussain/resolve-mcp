@@ -1,7 +1,7 @@
 """Test live edits in the real DaVinci Resolve, inside a throwaway project.
 
 Run with: D:/resolve-mcp/.venv/Scripts/python.exe live_check.py
-With --local it instead checks local_edit.py, which needs Ollama and its model.
+With --local it instead checks local_edit.py, which needs Ollama and voice-davinci-gemma.
 
 It never edits the user's work. If one of their projects is open it stops
 with exit code 3 and changes nothing. Otherwise it makes a project named

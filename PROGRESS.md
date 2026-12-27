@@ -3,6 +3,22 @@
 Newest first. Each run adds: what changed, why it was chosen, how it was tested, what
 is not proven, and anything to try by hand.
 
+## 2026-12-27: A smaller local model, trained on our edits
+
+- **Changed:** `local_edit.py` now uses FunctionGemma 270M, trained here on cut and delete requests, instead of
+  Qwen 3.5 4B. New `spoken_times.py` turns "a minute and a half" into "90 seconds" before the model sees it.
+- **Why:** Firasat asked for it. It is more careful and leaves more graphics memory for Resolve.
+- **Tool choice alone:** 196 of 205 requests right, with 4 wrong edits. The 4B had 192, with 13. Claude wrote both
+  the practice and the tests, and only FunctionGemma got tidied times, so real use may differ.
+- **Speed and memory:** about 0.1 seconds to decide and 0.6 GB of graphics memory. The 4B took 0.8 and 3.7 GB.
+- **Tested in the real Resolve:** `live_check.py --local`: six correct edits from four requests, and no change for
+  "delete the last clip" and "undo that".
+- **Still wrong:** "should I cut at 6 or 7" makes both cuts, "one second after 9" cuts at 18, "two seconds after 10"
+  cuts at 10, and "no ripple" closes the gap. "Cut every 5 seconds", "ripple delete" and "lift the clip" do nothing.
+- **Not proven:** spoken input and big projects.
+- **Good to know:** each new tool needs new training. The model, its practice data and its tests are only on the
+  laptop, in `C:/Users/mfira/gemma-training`, not in Git.
+
 ## 2026-12-27: Edit with a small local model
 
 - **Changed:** new `local_edit.py`. Qwen 3.5 4B, in Ollama, picks the tools and the MCP server makes the edits.

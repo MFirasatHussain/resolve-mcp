@@ -48,9 +48,11 @@ menus, and not yet with drop-frame timecode.
 ```
 
 With no request it asks for one after another. It needs [Ollama](https://ollama.com) running with
-`qwen3.5:4b`. To use another model, set `RESOLVE_LOCAL_MODEL`. The model only picks from
-`cut_timeline` and `delete_clip`. Code then refuses undo, edits without a time, repeated edits and
-more than 10 at once. Requests are typed, and each one stands alone: it does not remember the last.
+`voice-davinci-gemma`: Google's FunctionGemma 270M, trained on cut and delete requests. That model
+exists only on Firasat's laptop and is not in Git. To use another version of it, set
+`RESOLVE_LOCAL_MODEL`. The model only picks from `cut_timeline` and `delete_clip`, and a new
+tool needs new training. Code then refuses undo, edits without a time, repeated edits and more than
+10 at once. Requests are typed, and each one stands alone: it does not remember the last.
 
 ## Files
 
@@ -59,6 +61,8 @@ more than 10 at once. Requests are typed, and each one stands alone: it does not
 - `timeline.py`: writes the timeline file, with no MCP code in it.
 - `live.py` and `resolve_scripts/edit.lua`: make live edits, with no MCP code in them.
 - `local_edit.py`: lets a local model use the server's live edits.
+- `local_prompt.txt`: the exact prompt the local model was trained on. Do not edit it without training again.
+- `spoken_times.py`: turns spoken times into seconds for the local model.
 - `test_server.py`: starts the server and calls the tools. Runs `test_live.py` and `test_local_edit.py` first.
 - `test_live.py`: checks the live-edit code against a fake Resolve, never the real one.
 - `test_local_edit.py`: checks `local_edit.py` with the model's replies made up.
