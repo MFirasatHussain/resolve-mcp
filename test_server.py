@@ -15,6 +15,8 @@ import imageio_ffmpeg
 import numpy as np
 from mcp import Client, StdioServerParameters
 
+import test_live
+
 SERVER = Path(__file__).with_name("server.py")
 CLICKS = [0.5, 1.0, 1.75, 2.5, 3.25]
 
@@ -118,4 +120,5 @@ async def main() -> None:
     print("All checks passed. Hits found at:", hits)
 
 
+test_live.check_all()
 asyncio.run(main())

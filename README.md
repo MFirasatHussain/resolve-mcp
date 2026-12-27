@@ -34,7 +34,8 @@ menus, and not yet with drop-frame timecode.
 - `beats.py`: the audio analysis, with no MCP code in it.
 - `timeline.py`: writes the timeline file, with no MCP code in it.
 - `live.py` and `resolve_scripts/cut.lua`: make live cuts, with no MCP code in them.
-- `test_server.py`: starts the server and calls the tools.
+- `test_server.py`: starts the server and calls the tools. Runs `test_live.py` first.
+- `test_live.py`: checks the live-cut code against a fake Resolve, never the real one.
 
 ## Setup
 

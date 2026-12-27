@@ -1,0 +1,154 @@
+"""Check the live-cut code against a fake Resolve. Never touches the real one.
+
+test_server.py runs this. To run only these: .venv\\Scripts\\python test_live.py
+"""
+
+import re
+import tempfile
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import live
+
+MENU_SCRIPT = ("Workspace", "Scripts", live.SCRIPT.stem)
+RAZOR = ("Timeline", "Razor")
+
+
+class FakeClock:
+    """Stands in for the time module, so running out of time takes no time."""
+
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def monotonic(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.now += seconds
+
+
+class FakeResolve:
+    """Shows the next numbers each time a menu item is pressed."""
+
+    def __init__(self, after_script: list, after_razor: list, fail_on: tuple | None = None) -> None:
+        self.replies = {MENU_SCRIPT: after_script, RAZOR: after_razor}
+        self.fail_on = fail_on
+        self.showing = [None]
+        self.pressed = []
+        self.script_when_run = None
+        self.window = SimpleNamespace(CurrentName="DaVinci Resolve - My Project")
+
+    def press(self, *path: str) -> None:
+        self.pressed.append(path)
+        if path == MENU_SCRIPT:
+            self.script_when_run = live.SCRIPT.read_text(encoding="utf-8")
+        if path == self.fail_on:
+            raise ValueError("Resolve's menu has no such item")
+        self.showing = list(self.replies[path])
+
+    def status(self) -> int | None:
+        return self.showing.pop(0) if len(self.showing) > 1 else self.showing[0]
+
+
+def run_cut(fake: FakeResolve, seconds: float = 2.5, track: int = 3) -> tuple[str | None, str | None]:
+    """Run live.cut on the fake. Returns the project name and the error, one of them None."""
+    with tempfile.TemporaryDirectory() as folder:
+        script = Path(folder) / "Utility" / live.SCRIPT.name
+        with (
+            patch.object(live, "SCRIPT", script),
+            patch.object(live, "Resolve", lambda: fake),
+            patch.object(live, "time", FakeClock()),
+        ):
+            try:
+                result = live.cut(seconds, track), None
+            except ValueError as error:
+                result = None, str(error)
+            assert script.read_text(encoding="utf-8") == live.IDLE, "the script was not reset"
+            assert not live.one_at_a_time.locked(), "the next cut would wait forever"
+            return result
+
+
+def check_good_cut() -> None:
+    # None and 90 are what the label shows before the script starts.
+    fake = FakeResolve([None, 90, live.RUNNING, live.RUNNING, live.READY], [live.READY, live.DONE])
+    assert run_cut(fake) == ("My Project", None)
+    assert fake.pressed == [MENU_SCRIPT, RAZOR], fake.pressed
+    assert "local SECONDS, TRACK = 2.5, 3\n" in fake.script_when_run
+
+
+def check_refusals() -> None:
+    words = {
+        5: "video track 3 has no clip at 2.5 seconds",
+        6: "video track 3 already has a cut at 2.5 seconds",
+        7: "video track 3 is locked",
+        8: "drop-frame",
+        9: "did not make the cut",
+    }
+    assert words.keys() == live.REASONS.keys(), "a status code has no test"
+    for status, expected in words.items():
+        fake = FakeResolve([live.RUNNING, status], [])
+        project, error = run_cut(fake)
+        assert project is None and expected in error, (status, error)
+        assert fake.pressed == [MENU_SCRIPT], "pressed Razor after the script refused"
+
+    # The script can also fail after Razor was pressed.
+    fake = FakeResolve([live.RUNNING, live.READY], [live.READY, 9])
+    assert "did not make the cut" in run_cut(fake)[1]
+
+
+def check_silence() -> None:
+    """The script stops answering, or a menu item is missing."""
+    for fake, expected, pressed in [
+        (FakeResolve([None], []), "did not start", [MENU_SCRIPT]),
+        (FakeResolve([live.RUNNING], []), "did not confirm", [MENU_SCRIPT]),
+        (FakeResolve([live.RUNNING, live.READY], [live.READY]), "did not confirm", [MENU_SCRIPT, RAZOR]),
+        (FakeResolve([], [], fail_on=MENU_SCRIPT), "no such item", [MENU_SCRIPT]),
+        (FakeResolve([live.RUNNING, live.READY], [], fail_on=RAZOR), "no such item", [MENU_SCRIPT, RAZOR]),
+    ]:
+        project, error = run_cut(fake)
+        assert project is None and expected in error, (expected, error)
+        assert fake.pressed == pressed, (expected, fake.pressed)
+
+
+def check_reading_the_label() -> None:
+    """Resolve.status picks the right label and reads only very short ranges."""
+    def shown(*labels: tuple[str, str]) -> int | None:
+        found = [SimpleNamespace(CurrentAutomationId=place, CurrentName=text) for place, text in labels]
+        resolve = object.__new__(live.Resolve)  # Skips looking for the real window.
+        resolve.api = SimpleNamespace(CreatePropertyCondition=lambda *_: None)
+        resolve.window = SimpleNamespace(
+            FindAll=lambda *_: SimpleNamespace(Length=len(found), GetElement=found.__getitem__)
+        )
+        return resolve.status()
+
+    player = "x.widgetEditTimelinePlayer.y"
+    assert shown((player, "00:00:00:04")) == 4
+    assert shown((player, "00:00:00;04")) == 4
+    assert shown((player, "00:00:01:04")) is None
+    assert shown(("other", "00:00:00:03"), (player, "00:00:00:05")) == 5
+    assert shown(("other", "00:00:00:03")) is None
+    assert shown() is None
+
+
+def check_numbers_match_lua() -> None:
+    lua = live.TEMPLATE.read_text(encoding="utf-8")
+    names, numbers = re.search(r"local (RUNNING, .*?) = ([\d, ]+)", lua).groups()
+    codes = dict(zip(names.split(", "), map(int, numbers.split(", ")), strict=True))
+    assert codes == {
+        "RUNNING": live.RUNNING, "READY": live.READY, "DONE": live.DONE,
+        "NO_CLIP": 5, "ALREADY_CUT": 6, "LOCKED": 7, "DROP_FRAME": 8, "FAILED": 9,
+    }, codes
+
+
+def check_all() -> None:
+    check_good_cut()
+    check_refusals()
+    check_silence()
+    check_reading_the_label()
+    check_numbers_match_lua()
+
+
+if __name__ == "__main__":
+    check_all()
+    print("Live-cut checks passed")
