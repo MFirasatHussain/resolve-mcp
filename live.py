@@ -46,11 +46,16 @@ class Resolve:
 
     def __init__(self) -> None:
         self.api = comtypes.client.CreateObject(uia.CUIAutomation, interface=uia.IUIAutomation)
-        windows = self.api.GetRootElement().FindAll(
-            uia.TreeScope_Children, self.where(uia.UIA_ClassNamePropertyId, "UiMainWindowImp")
-        )
-        if windows.Length == 0:
-            raise ValueError("DaVinci Resolve has no project open. Open one, then try again")
+        wanted = self.where(uia.UIA_ClassNamePropertyId, "UiMainWindowImp")
+        # During playback the window can be missing from the list for a moment.
+        deadline = time.monotonic() + 3
+        while True:
+            windows = self.api.GetRootElement().FindAll(uia.TreeScope_Children, wanted)
+            if windows.Length:
+                break
+            if time.monotonic() > deadline:
+                raise ValueError("DaVinci Resolve has no project open. Open one, then try again")
+            time.sleep(0.1)
         self.window = windows.GetElement(0)
         self.handle = self.window.CurrentNativeWindowHandle
         if user32.IsIconic(wintypes.HWND(self.handle)):
@@ -139,6 +144,8 @@ def cut(seconds: float, track: int = 1) -> str:
         SCRIPT.parent.mkdir(parents=True, exist_ok=True)
         SCRIPT.write_text(script, encoding="utf-8")
         try:
+            # The script does not get going while the timeline is playing.
+            resolve.press("Playback", "Stop")
             resolve.press("Workspace", "Scripts", SCRIPT.stem)
             if not wait_for(resolve, {RUNNING}, 3):
                 raise ValueError("The edit script did not start, so nothing was cut. Is a timeline open?")
