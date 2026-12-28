@@ -110,6 +110,28 @@ def check_delete() -> None:
                 raise AssertionError(f"Expected a refusal: {reason}")
 
 
+def check_trim() -> None:
+    for edge, remove, close_gap, values in [
+        ("start", 1.5, True, '"trim start", 7.0, 2, true'), ("end", None, False, '"trim end", 7.0, 2, false'),
+    ]:
+        fake = FakeResolve([None, live.RUNNING, live.READY], [live.READY, live.DONE])
+        assert run_edit(fake, lambda: live.trim(7, edge, remove, 2, close_gap)) == ("My Project", None)
+        assert fake.pressed == [STOP, MENU_SCRIPT, RAZOR], fake.pressed
+        assert f"CLOSE_GAP = {values}\n" in fake.script_when_run
+        assert f"REMOVE = {'nil' if remove is None else remove}\n" in fake.script_when_run
+    for arguments, reason in [
+        ((-1, "end"), "inside the timeline"), ((1, "middle"), '"start" or "end"'),
+        ((1, "end", 0), "above 0"), ((1, "end", 1, 0), "numbered from 1"),
+    ]:
+        with patch.object(live, "Resolve", side_effect=AssertionError("reached Resolve")):
+            try:
+                live.trim(*arguments)
+            except ValueError as error:
+                assert reason in str(error), error
+            else:
+                raise AssertionError(f"Expected a refusal: {reason}")
+
+
 def check_waits_for_the_script_to_end() -> None:
     """Resolve ignores a script started while the last one is still running."""
     for number in (live.DONE, 5):
@@ -128,6 +150,8 @@ def check_refusals() -> None:
         10: "if the gap is left open",
         11: "video track 3 has too few clips",
         12: "the earlier or the later one",
+        13: "all of the clip on video track 3",
+        14: "sound does not start or end together",
     }
     assert words.keys() == live.REASONS.keys(), "a status code has no test"
     for status, expected in words.items():
@@ -177,20 +201,20 @@ def check_reading_the_label() -> None:
 
 def check_numbers_match_lua() -> None:
     lua = live.TEMPLATE.read_text(encoding="utf-8")
-    names, numbers = re.search(r"local (RUNNING, .*?) = ([\d, ]+)", lua).groups()
-    more_names, more_numbers = re.search(r"local (TOO_FEW, .*?) = ([\d, ]+)", lua).groups()
-    names, numbers = f"{names}, {more_names}", f"{numbers.strip()}, {more_numbers.strip()}"
-    codes = dict(zip(names.split(", "), map(int, numbers.split(", ")), strict=True))
+    codes = {}
+    for names, numbers in re.findall(r"local ([A-Z_]+(?:, [A-Z_]+)+) = (\d[\d, ]*)\n", lua):
+        codes.update(zip(names.split(", "), map(int, numbers.split(", ")), strict=True))
     assert codes == {
         "RUNNING": live.RUNNING, "READY": live.READY, "DONE": live.DONE,
         "NO_CLIP": 5, "ALREADY_CUT": 6, "LOCKED": 7, "DROP_FRAME": 8, "FAILED": 9, "OVERLAP": 10,
-        "TOO_FEW": 11, "TWO_MIDDLES": 12,
+        "TOO_FEW": 11, "TWO_MIDDLES": 12, "BAD_TRIM": 13, "UNEVEN": 14,
     }, codes
 
 
 def check_all() -> None:
     check_good_cut()
     check_delete()
+    check_trim()
     check_waits_for_the_script_to_end()
     check_refusals()
     check_silence()

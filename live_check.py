@@ -296,6 +296,65 @@ def check_delete() -> None:
     same(layout(), {"V1": "0-144 144-288", "A1x": "20-164", **others})
 
 
+def check_trim() -> None:
+    build_timeline()
+    add_overlay_and_music()
+    others = {"V2": "250-350", "A2": "100-240"}
+    full = "0-144 144-288 288-432"
+
+    def now(track: str) -> None:
+        same(layout(), {"V1": track, "A1": track, **others})
+        require_test_project()
+
+    now(full)
+    server.trim_clip(7, "end", remove_seconds=2)
+    now("0-144 144-240 240-384")
+    undo(1)  # Takes back the last layout(), which renamed the timeline.
+    undo(6)  # Two, plus two for each of the two other tracks, as trim_clip promises.
+    now(full)
+    server.trim_clip(7, "end", remove_seconds=2, close_gap=False)
+    now("0-144 144-240 288-432")
+    server.trim_clip(2, "start", close_gap=False)  # The first clip now starts at 2 seconds.
+    now("48-144 144-240 288-432")
+    server.trim_clip(13, "start", remove_seconds=1)
+    now("48-144 144-240 288-408")
+    # The third clip must have lost its first second, not its last.
+    left = run("""
+        local parts = {}
+        for _, kind in ipairs({"video", "audio"}) do
+            for _, clip in ipairs(project:GetCurrentTimeline():GetItemListInTrack(kind, 1)) do
+                parts[#parts + 1] = clip:GetLeftOffset()
+            end
+        end
+        report(table.concat(parts, " "))
+    """)
+    same(left, "48 0 24 48 0 24")
+    server.trim_clip(5, "end")  # The first clip now ends at 5 seconds.
+    now("48-120 120-216 264-384")
+
+    refused(lambda: live.trim(3, "end", 3), "all of the clip")
+    refused(lambda: live.trim(2, "start"), "none of it")
+    refused(lambda: live.trim(10, "end", 1), "has no clip")
+    now("48-120 120-216 264-384")
+
+    # Sound that starts before its picture: one cut cannot take the same piece off both.
+    run("""
+        local timeline = project:GetCurrentTimeline()
+        local sound = timeline:GetItemListInTrack("audio", 1)
+        local first = timeline:GetItemListInTrack("video", 1)[1]
+        timeline:DeleteClips({sound[1]}, false)
+        project:GetMediaPool():AppendToTimeline({{mediaPoolItem = first:GetMediaPoolItem(), startFrame = 0,
+            endFrame = 90, trackIndex = 1, recordFrame = timeline:GetStartFrame() + 30, mediaType = 2}})
+        timeline:SetClipsLinked({first, timeline:GetItemListInTrack("audio", 1)[1]}, true)
+    """)
+    uneven = {"V1": "48-120 120-216 264-384", "A1": "30-120 120-216 264-384", **others}
+    same(layout(), uneven)
+    refused(lambda: live.trim(3, "start", 0.5), "does not start or end together")
+    same(layout(), uneven)
+    run('project:GetCurrentTimeline():SetTrackLock("audio", 1, true)')
+    refused(lambda: live.trim(6, "end", 1), "is locked")
+
+
 def check_delete_by_place() -> None:
     build_timeline()
     add_overlay_and_music()
@@ -362,7 +421,7 @@ def check_local_model() -> None:
     asyncio.run(requests())
 
 
-CHECKS = [check_cut, check_delete, check_delete_by_place]
+CHECKS = [check_cut, check_delete, check_delete_by_place, check_trim]
 if "--local" in sys.argv:
     CHECKS = [check_local_model]
 

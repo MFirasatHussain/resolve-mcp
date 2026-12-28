@@ -83,7 +83,7 @@ async def main() -> None:
         write_click_track(track)
         async with Client(params, read_timeout_seconds=30) as client:
             names = {tool.name for tool in (await client.list_tools()).tools}
-            assert names == {"find_beats", "suggest_cuts", "make_timeline", "cut_timeline", "delete_clip"}, names
+            assert names == {"find_beats", "suggest_cuts", "make_timeline", "cut_timeline", "delete_clip", "trim_clip"}, names
 
             result = await client.call_tool("find_beats", {"audio_path": str(track)})
             assert not result.is_error, result.content
@@ -121,6 +121,8 @@ async def main() -> None:
             assert result.is_error and "after the start" in result.content[0].text, result.content
             result = await client.call_tool("delete_clip", {"seconds": -1})
             assert result.is_error and "inside the timeline" in result.content[0].text, result.content
+            result = await client.call_tool("trim_clip", {"seconds": 5, "edge": "end", "remove_seconds": 0})
+            assert result.is_error and "above 0" in result.content[0].text, result.content
     print("All checks passed. Hits found at:", hits)
 
 

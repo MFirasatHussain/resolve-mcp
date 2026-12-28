@@ -37,6 +37,9 @@ REASONS = {
     11: "Nothing was changed: video track {track} has too few clips for that",
     12: "Nothing was changed: video track {track} has an even number of clips, so two share the middle. "
         "Should it be the earlier or the later one?",
+    13: "Nothing was changed: that trim would take off all of the clip on video track {track}, or none of it",
+    14: "Nothing was changed: that clip's sound does not start or end together with its picture there, so "
+        "one trim would not fit both",
 }
 
 MIDDLES = ("middle", "earlier middle", "later middle")
@@ -172,7 +175,25 @@ def delete(
     return edit("delete", seconds or 0, track, close_gap, clip)
 
 
-def edit(action: str, seconds: float, track: int, close_gap: bool = False, clip: int | str | None = None) -> str:
+def trim(seconds: float, edge: str, remove: float | None = None, track: int = 1, close_gap: bool = True) -> str:
+    """Shorten the clip at this time, with its sound, and return the project's name.
+
+    Takes this many seconds off its start or end. Without remove, the clip starts or
+    ends at the given time instead.
+    """
+    if edge not in ("start", "end"):
+        raise ValueError('The edge to trim must be "start" or "end"')
+    if seconds < 0:
+        raise ValueError("The time must be inside the timeline, which starts at 0")
+    if remove is not None and remove <= 0:
+        raise ValueError("The length to trim off must be above 0 seconds. A trim can only make a clip shorter")
+    return edit(f"trim {edge}", seconds, track, close_gap, remove=remove)
+
+
+def edit(
+    action: str, seconds: float, track: int, close_gap: bool = False, clip: int | str | None = None,
+    remove: float | None = None,
+) -> str:
     """Run one edit in Resolve and return the name of its project."""
     if track < 1:
         raise ValueError("Video tracks are numbered from 1")
@@ -180,6 +201,7 @@ def edit(action: str, seconds: float, track: int, close_gap: bool = False, clip:
         "ACTION": f'"{action}"', "SECONDS": repr(float(seconds)), "TRACK": str(int(track)),
         "CLOSE_GAP": "true" if close_gap else "false",
         "CLIP": "nil" if clip is None else f'"{clip}"' if clip in MIDDLES else str(clip),
+        "REMOVE": "nil" if remove is None else repr(float(remove)),
     }
     with one_at_a_time:
         resolve = Resolve()

@@ -1,6 +1,6 @@
--- Makes one edit in the open timeline: ACTION is "cut" or "delete". live.py fills
--- in the values below and runs this from Workspace > Scripts. For a cut it then
--- presses Timeline > Razor when told to.
+-- Makes one edit in the open timeline: ACTION is "cut", "delete", "trim start" or
+-- "trim end". live.py fills in the values below and runs this from Workspace > Scripts.
+-- For a cut or a trim it then presses Timeline > Razor when told to.
 --
 -- Menu scripts cannot send text back. So each step is shown as a very short
 -- In/Out range, whose length in frames live.py reads above the timeline. The
@@ -11,6 +11,9 @@ local ACTION, SECONDS, TRACK, CLOSE_GAP = --[[ACTION]], --[[SECONDS]], --[[TRACK
 local CLIP = --[[CLIP]]
 local RUNNING, READY, DONE, NO_CLIP, ALREADY_CUT, LOCKED, DROP_FRAME, FAILED, OVERLAP = 2, 3, 4, 5, 6, 7, 8, 9, 10
 local TOO_FEW, TWO_MIDDLES = 11, 12
+-- How much to trim off. With nil, SECONDS is where the clip should start or end.
+local REMOVE = --[[REMOVE]]
+local BAD_TRIM, UNEVEN = 13, 14
 
 local project = resolve:GetProjectManager():GetCurrentProject()
 local timeline = project and project:GetCurrentTimeline()
@@ -25,11 +28,12 @@ local function show(status)
     bmd.wait(0.3)
 end
 
-local function starts_at(frame)
-    for _, clip in ipairs(timeline:GetItemListInTrack("video", TRACK) or {}) do
-        if clip:GetStart() == frame then return true end
+-- The clip that starts at this frame. Looks on this video track unless told otherwise.
+local function starts_at(frame, kind, index)
+    for _, clip in ipairs(timeline:GetItemListInTrack(kind or "video", index or TRACK) or {}) do
+        if clip:GetStart() == frame then return clip end
     end
-    return false
+    return nil
 end
 
 -- The clip that CLIP names, or nil and the reason there is none.
@@ -120,6 +124,23 @@ local function delete_clip(clip, tracks)
     return FAILED
 end
 
+-- Whether the clip's sound starts, or ends, together with its picture. If not, one
+-- cut through both would not take the same piece off each.
+local function edges_match(clip)
+    for _, linked in ipairs(clip:GetLinkedItems() or {}) do
+        if ACTION == "trim start" and linked:GetStart() ~= clip:GetStart() then return false end
+        if ACTION == "trim end" and linked:GetEnd() ~= clip:GetEnd() then return false end
+    end
+    return true
+end
+
+local function cut_everywhere(frame, tracks)
+    for _, track in pairs(tracks) do
+        if not starts_at(frame, track[1], track[2]) then return false end
+    end
+    return true
+end
+
 local function edit()
     local first = timeline:GetStartTimecode()
     -- Drop-frame timecode skips numbers, so the sums below would be wrong.
@@ -142,6 +163,20 @@ local function edit()
     end
     if not clip then return NO_CLIP end
 
+    local first_frame = clip:GetStart()
+    if ACTION ~= "cut" and ACTION ~= "delete" then
+        if REMOVE then
+            local length = math.floor(REMOVE * fps + 0.5)
+            cut = ACTION == "trim start" and first_frame + length or clip:GetEnd() - length
+            offset = cut - timeline:GetStartFrame()
+        end
+        if cut <= first_frame or cut >= clip:GetEnd() then return BAD_TRIM end
+        if not edges_match(clip) then return UNEVEN end
+        for _, linked in ipairs(clip:GetLinkedItems() or {}) do
+            if cut <= linked:GetStart() or cut >= linked:GetEnd() then return UNEVEN end
+        end
+    end
+
     local tracks = lock_others(clip)
     if not tracks then return LOCKED end
     if ACTION == "delete" then return delete_clip(clip, tracks) end
@@ -155,7 +190,13 @@ local function edit()
     if timeline:GetCurrentTimecode() ~= timecode then return FAILED end
     show(READY)
     for _ = 1, 60 do
-        if starts_at(cut) then return DONE end
+        if ACTION == "cut" then
+            if starts_at(cut) then return DONE end
+        elseif cut_everywhere(cut, tracks) then
+            local piece = starts_at(ACTION == "trim start" and first_frame or cut)
+            -- The cut is already made, so any problem now must not read as "nothing was changed".
+            return delete_clip(piece, tracks) == DONE and DONE or FAILED
+        end
         -- Hold the playhead in place in case the user moves it.
         if timeline:GetCurrentTimecode() ~= timecode then timeline:SetCurrentTimecode(timecode) end
         bmd.wait(0.05)
