@@ -218,10 +218,9 @@ def add(parent: ET.Element, item: dict, ids: dict, fps: int, size: tuple[int, in
     start = first_time(item)
     common = {"name": item["label"], "offset": time(Fraction(item["start_frame"], fps)), "start": time(start),
               "duration": time(Fraction(item["frames"], fps)), **place}
-    if "source" not in item:  # A still image.
-        element = ET.SubElement(parent, "video", ref=ids[item["path"]], **common)
-    else:
-        element = ET.SubElement(parent, "clip", format="f" + ids[item["path"]][1:], tcFormat="NDF", **common)
+    # A still image is wrapped in a clip too, or Resolve ignores its moves and fades.
+    element = ET.SubElement(parent, "clip", format="f" + ids[item["path"]][1:], tcFormat="NDF", **common)
+    if "source" in item:
         length = item["media"]["seconds"]
         if item["speed"] != 1:
             speed = ET.SubElement(element, "timeMap", frameSampling="floor")
@@ -257,8 +256,8 @@ def add(parent: ET.Element, item: dict, ids: dict, fps: int, size: tuple[int, in
         points = {0: 0 if fade_in else 1, fade_in: 1, length - fade_out: 1, length: 0 if fade_out else 1}
         for at, value in points.items():
             ET.SubElement(keys, "keyframe", time=time(start + Fraction(at, fps)), value=str(value), curve="linear")
-    if "source" in item:
-        ET.SubElement(element, "video", ref=ids[item["path"]], offset="0s", start="0s", duration=time(item["media"]["seconds"]))
+    shown = time(item["media"]["seconds"]) if "source" in item else common["duration"]
+    ET.SubElement(element, "video", ref=ids[item["path"]], offset="0s", start="0s", duration=shown)
     return element
 
 

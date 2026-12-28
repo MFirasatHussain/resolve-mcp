@@ -77,7 +77,7 @@ def check(folder: Path) -> None:
         file.unlink()
     # Titles are added later in Resolve, so the first word is still a gap here.
     assert [(part.tag, part.get("offset"), part.get("duration")) for part in spine] == [
-        ("gap", "0s", "1s"), ("video", "1s", "1/3s"), ("gap", "4/3s", "1/3s"), ("clip", "5/3s", "1s"),
+        ("gap", "0s", "1s"), ("clip", "1s", "1/3s"), ("gap", "4/3s", "1/3s"), ("clip", "5/3s", "1s"),
         ("gap", "8/3s", "1/3s"), ("clip", "3s", "1s"),
     ]
     slow = spine[1].find("clip")
