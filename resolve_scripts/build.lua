@@ -139,3 +139,5 @@ end
 local fine, result = pcall(finish)
 show(fine and result or FAILED, 1.5)
 new:ClearMarkInOut()
+-- Saved after the marks are cleared, so the timeline survives a crash.
+if fine and result == DONE then resolve:GetProjectManager():SaveProject() end

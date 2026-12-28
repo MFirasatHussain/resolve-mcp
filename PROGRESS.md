@@ -12,6 +12,7 @@ is not proven, and anything to try by hand.
 - **Good to know:** the first render crashed Resolve, with its hardware video decoder failing on ten 4K phone clips.
   DNxHR copies of only the needed parts, at a steady 30 fps, fixed that and an "edit not as expected" refusal.
   FFmpeg takes the first frame at or after a time, so ask for a time just before the frame you want.
+- **Also:** `build_edit` now saves the project after each build. Checked by the project file's time in the real Resolve.
 - **Not proven:** anything that finds a person by itself. Outlines were traced by eye, and moved to follow the camera.
 
 ## 2026-12-27: Tilt, crop, fades, black and white, grain

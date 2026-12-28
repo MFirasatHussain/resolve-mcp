@@ -329,7 +329,8 @@ def build_edit(
 
     With new_project it saves and closes the open project, then makes a project
     with that name. Only do that when the user asks for a new project. Otherwise
-    the timeline goes into the open project. Clips play without their own sound.
+    the timeline goes into the open project. Either way it saves the project afterwards.
+    Clips play without their own sound.
     """
     try:
         return build.build(
