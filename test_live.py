@@ -92,7 +92,10 @@ def check_delete() -> None:
         fake = FakeResolve([None, live.RUNNING, live.DONE], [])
         run_edit(fake, lambda: live.delete(0 if clip is None else None, clip=clip))
         assert f"local CLIP = {written}\n" in fake.script_when_run
-    for more in ({}, {"seconds": 1, "clip": 1}, {"clip": 0}, {"clip": "os.exit()"}, {"clip": True}):
+    fake = FakeResolve([None, live.RUNNING, live.DONE], [])
+    run_edit(fake, lambda: live.delete(5, until=10))
+    assert "local UNTIL = 10.0\n" in fake.script_when_run
+    for more in ({"seconds": 5, "until": 5}, {"clip": 1, "until": 5}, {}, {"seconds": 1, "clip": 1}, {"clip": 0}, {"clip": "os.exit()"}, {"clip": True}):
         with patch.object(live, "Resolve", side_effect=AssertionError("reached Resolve")):
             try:
                 live.delete(**more)
@@ -150,6 +153,9 @@ def check_refusals() -> None:
         10: "if the gap is left open",
         11: "video track 3 has too few clips",
         12: "the earlier or the later one",
+        15: "a cut at both of its ends",
+        16: "shorter than one frame",
+        17: "an empty space in that stretch",
         13: "all of the clip on video track 3",
         14: "sound does not start or end together",
     }
@@ -207,7 +213,7 @@ def check_numbers_match_lua() -> None:
     assert codes == {
         "RUNNING": live.RUNNING, "READY": live.READY, "DONE": live.DONE,
         "NO_CLIP": 5, "ALREADY_CUT": 6, "LOCKED": 7, "DROP_FRAME": 8, "FAILED": 9, "OVERLAP": 10,
-        "TOO_FEW": 11, "TWO_MIDDLES": 12, "BAD_TRIM": 13, "UNEVEN": 14,
+        "TOO_FEW": 11, "TWO_MIDDLES": 12, "NOT_AT_CUTS": 15, "REVERSED": 16, "HOLE_INSIDE": 17, "BAD_TRIM": 13, "UNEVEN": 14,
     }, codes
 
 

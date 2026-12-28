@@ -21,7 +21,7 @@ def check_all() -> None:
     assert hear(" Cut at 5", " and 12 seconds.") == "Cut at 5 and 12 seconds."
     assert hear("[BLANK_AUDIO]") == hear("(wind blowing)") == hear() != "" and "did not hear" in hear()
 
-    assert voice_app.result_lines("Done: cut at 5 seconds\nFailed: cut at 40 seconds: too late\nQuestion: Which one?\nStopped.") == [
+    assert voice_app.result_lines("Already done: cut at 5 seconds\nFailed: cut at 40 seconds: too late\nQuestion: Which one?\nStopped.") == [
         ("\u2713", look.GOOD, "Cut at 5 seconds"),
         ("\u2715", look.BAD, "Cut at 40 seconds: too late"),
         ("?", look.ASK, "Which one?"),

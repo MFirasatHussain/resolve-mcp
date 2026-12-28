@@ -37,6 +37,10 @@ REASONS = {
     11: "Nothing was changed: video track {track} has too few clips for that",
     12: "Nothing was changed: video track {track} has an even number of clips, so two share the middle. "
         "Should it be the earlier or the later one?",
+    15: "Nothing was changed: deleting a stretch needs a cut at both of its ends on video track {track}",
+    16: "Nothing was changed: that stretch is shorter than one frame",
+    17: "Nothing was changed: there is an empty space in that stretch on video track {track}, which Resolve "
+        "cannot close. The clips can still be deleted if the gap is left open",
     13: "Nothing was changed: that trim would take off all of the clip on video track {track}, or none of it",
     14: "Nothing was changed: that clip's sound does not start or end together with its picture there, so "
         "one trim would not fit both",
@@ -162,17 +166,25 @@ def cut(seconds: float, track: int = 1) -> str:
 
 
 def delete(
-    seconds: float | None = None, track: int = 1, close_gap: bool = True, clip: int | str | None = None
+    seconds: float | None = None, track: int = 1, close_gap: bool = True, clip: int | str | None = None,
+    until: float | None = None,
 ) -> str:
-    """Delete the clip at this time or place, with its sound, and return the project's name."""
+    """Delete the clip at this time or place, with its sound, and return the project's name.
+
+    With until, delete every clip from the cut at seconds to the cut at until.
+    """
     if (seconds is None) == (clip is None):
         raise ValueError("Give either a time or the place of the clip, not both")
     if clip is None:
         if seconds < 0:
             raise ValueError("The time must be inside the timeline, which starts at 0")
+        if until is not None and until <= seconds:
+            raise ValueError("The end of the stretch must be after its start")
+    elif until is not None:
+        raise ValueError("A stretch needs a time to start at, not the place of a clip")
     elif clip not in MIDDLES and (type(clip) is not int or clip == 0):
         raise ValueError("The clip must be a number, such as 1 for the first or -1 for the last, or \"middle\"")
-    return edit("delete", seconds or 0, track, close_gap, clip)
+    return edit("delete", seconds or 0, track, close_gap, clip, until=until)
 
 
 def trim(seconds: float, edge: str, remove: float | None = None, track: int = 1, close_gap: bool = True) -> str:
@@ -192,7 +204,7 @@ def trim(seconds: float, edge: str, remove: float | None = None, track: int = 1,
 
 def edit(
     action: str, seconds: float, track: int, close_gap: bool = False, clip: int | str | None = None,
-    remove: float | None = None,
+    remove: float | None = None, until: float | None = None,
 ) -> str:
     """Run one edit in Resolve and return the name of its project."""
     if track < 1:
@@ -201,6 +213,7 @@ def edit(
         "ACTION": f'"{action}"', "SECONDS": repr(float(seconds)), "TRACK": str(int(track)),
         "CLOSE_GAP": "true" if close_gap else "false",
         "CLIP": "nil" if clip is None else f'"{clip}"' if clip in MIDDLES else str(clip),
+        "UNTIL": "nil" if until is None else repr(float(until)),
         "REMOVE": "nil" if remove is None else repr(float(remove)),
     }
     with one_at_a_time:

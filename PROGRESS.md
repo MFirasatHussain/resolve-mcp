@@ -3,6 +3,14 @@
 Newest first. Each run adds: what changed, why it was chosen, how it was tested, what
 is not proven, and anything to try by hand.
 
+## 2026-12-27: Delete everything between two cuts
+
+- **Changed:** `delete_clip` takes `until_seconds`, to delete all clips between two cuts as one edit. "Cut at 5 and 10
+  and delete the middle one" uses it, so a cut that was already inside no longer leaves a piece behind. A cut that
+  already exists no longer stops the rest of the request.
+- **Tested in the real Resolve:** closed and open gaps, undo, refusals, and the spoken request through the small model.
+- **Refused on purpose:** closing the gap when the stretch has an empty space in it. Resolve would leave that behind.
+
 ## 2026-12-27: "The middle one", sums, and questions
 
 - **Changed:** `delete_clip` also takes a place: first, last, middle or a number. Code does the sums. When a request

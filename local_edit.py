@@ -157,8 +157,8 @@ def use_places(edits: list[tuple[str, dict]]) -> list[tuple[str, dict]]:
             here = sorted(seconds for seconds, on in cuts if on == track)
             arguments = {key: value for key, value in arguments.items() if key != "clip"}
             if place == MIDDLE and len(here) == 2:
-                # "Cut at 5 and 10 and delete the middle one" means the piece between the cuts.
-                arguments["seconds"] = here[0]
+                # "Cut at 5 and 10 and delete the middle one" means all that is between the cuts.
+                arguments["seconds"], arguments["until_seconds"] = here
             elif place == MIDDLE and len(here) > 2:
                 raise Question("Which piece is the middle one? Say a time inside it.")
             else:
@@ -215,6 +215,8 @@ def describe(name: str, arguments: dict) -> str:
             f"delete clip {clip}" if clip > 0 else f"delete clip {-clip} from the end")
     else:
         text = f"{'cut' if name == 'cut_timeline' else 'delete the clip'} at {arguments['seconds']:g} second{'' if arguments['seconds'] == 1 else 's'}"
+    if "until_seconds" in arguments:
+        text = f"delete everything from {arguments['seconds']:g} to {arguments['until_seconds']:g} seconds"
     if arguments.get("video_track", 1) != 1:
         text += f" on track {arguments['video_track']}"
     return text if arguments.get("close_gap", True) else text + ", leaving the gap"
@@ -254,6 +256,9 @@ async def run_request(client: Client, request: str, talk: Talk | None = None) ->
             talk.middle = {key: value for key, value in arguments.items() if key != "clip"}
             lines.append("Question: Two clips share the middle. Should I delete the earlier or the later one?")
             break
+        if result.is_error and "already has a cut" in result.content[0].text and number < len(edits):
+            lines.append(f"Already done: {shown}")  # What comes next can still use that cut.
+            continue
         if result.is_error:
             lines.append(f"Failed: {shown}: {result.content[0].text}")
             if number < len(edits):

@@ -14,13 +14,13 @@ class FakeClient:
     """Stands in for the MCP server. Edits at the times in fail_at are refused."""
 
     def __init__(self, fail_at: tuple = ()) -> None:
-        self.fail_at = fail_at
+        self.fail_at, self.reason = fail_at, "no clip there"
         self.calls = []
 
     async def call_tool(self, name: str, arguments: dict):
         place = arguments.get("clip", arguments.get("seconds"))
         self.calls.append((name, place))
-        text = "Should it be the earlier or the later one?" if place == "middle" else "no clip there"
+        text = "Should it be the earlier or the later one?" if place == "middle" else self.reason
         return SimpleNamespace(is_error=place in self.fail_at, content=[SimpleNamespace(text=text)])
 
 
@@ -109,6 +109,13 @@ def check_all() -> None:
     calls, shown = run("cut at 2, 4 and 6", cut(2), cut(4), cut(6), client=FakeClient(fail_at=(4,)))
     assert len(calls) == 2 and "no clip there" in shown and "1 more not tried" in shown, shown
 
+    # A cut that is already there does not stop the rest, unless it was the only thing asked.
+    client = FakeClient(fail_at=(5,))
+    client.reason = "video track 1 already has a cut at 5 seconds"
+    calls, shown = run("cut at 5 and 9", cut(5), cut(9), client=client)
+    assert len(calls) == 2 and shown == "Already done: cut at 5 seconds\nDone: cut at 9 seconds", shown
+    assert run("cut at 5", cut(5), client=client)[1].startswith("Failed")
+
     for request, edits, reason in [
         ("undo that", [delete(0, close_gap=False)], "Ctrl+Z"),
         ("undo the cut at 5 seconds", [delete(5)], "Ctrl+Z"),
@@ -143,6 +150,8 @@ def check_all() -> None:
     ]:
         calls, shown = run(request, *edits)
         assert [at for _, at in calls] == expected and "Question" not in shown, (request, calls, shown)
+    shown = run("cut at 10 and 5 and delete the middle one", cut(10), cut(5), place(0))[1]
+    assert shown.endswith("Done: delete everything from 5 to 10 seconds"), shown
     assert run("delete the last clip", place(-1, close_gap=False))[1] == "Done: delete the last clip, leaving the gap"
 
     assert run("cut at 1 second", cut(1.0))[1] == "Done: cut at 1 second"

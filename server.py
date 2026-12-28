@@ -154,6 +154,7 @@ def delete_clip(
     video_track: int = 1,
     close_gap: bool = True,
     clip: int | Literal["middle", "earlier middle", "later middle"] | None = None,
+    until_seconds: float | None = None,
 ) -> dict[str, Any]:
     """Delete a clip from the timeline that is open in DaVinci Resolve right now.
 
@@ -166,6 +167,10 @@ def delete_clip(
     mean, and use "earlier middle" or "later middle". Its linked sound goes too,
     and the source file is kept.
 
+    To delete everything between two cuts, however many clips that is, give the
+    first cut as seconds and the second as until_seconds. Both must already be
+    cuts, or the start or end of a clip, so call cut_timeline first if needed.
+
     With close_gap, later clips on that track and its sound's track move earlier
     to fill the hole. Set it to false when the user wants an empty space there,
     wants later clips to stay in time with the music, or is deleting an overlay
@@ -177,10 +182,12 @@ def delete_clip(
     delete the latest clip first when removing several.
     """
     try:
-        project = live.delete(seconds, video_track, close_gap, clip)
+        project = live.delete(seconds, video_track, close_gap, clip, until_seconds)
     except ValueError as error:
         raise ToolError(str(error)) from error
     place = {"deleted_clip_at_seconds": seconds} if clip is None else {"deleted_clip": clip}
+    if until_seconds is not None:
+        place = {"deleted_from_seconds": seconds, "deleted_until_seconds": until_seconds}
     return {"project": project, **place, "video_track": video_track, "gap_closed": close_gap}
 
 

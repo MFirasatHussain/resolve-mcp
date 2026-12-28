@@ -9,8 +9,11 @@
 -- "middle", "earlier middle" or "later middle". It is nil when SECONDS is used.
 local ACTION, SECONDS, TRACK, CLOSE_GAP = --[[ACTION]], --[[SECONDS]], --[[TRACK]], --[[CLOSE_GAP]]
 local CLIP = --[[CLIP]]
+-- With UNTIL, a delete takes every clip from SECONDS to here. Both must be at a cut.
+local UNTIL = --[[UNTIL]]
 local RUNNING, READY, DONE, NO_CLIP, ALREADY_CUT, LOCKED, DROP_FRAME, FAILED, OVERLAP = 2, 3, 4, 5, 6, 7, 8, 9, 10
 local TOO_FEW, TWO_MIDDLES = 11, 12
+local NOT_AT_CUTS, REVERSED, HOLE_INSIDE = 15, 16, 17
 -- How much to trim off. With nil, SECONDS is where the clip should start or end.
 local REMOVE = --[[REMOVE]]
 local BAD_TRIM, UNEVEN = 13, 14
@@ -51,13 +54,27 @@ local function clip_by_place()
     return clips[place], TOO_FEW
 end
 
--- Lock all but this clip's track and its linked sound's, so the edit leaves the
+-- Every clip from one cut to another, or nil if there is no cut at one of them.
+local function clips_between(first, last)
+    local found, starts, ends = {}, false, false
+    for _, clip in ipairs(timeline:GetItemListInTrack("video", TRACK) or {}) do
+        if clip:GetStart() >= first and clip:GetEnd() <= last then
+            found[#found + 1] = clip
+            starts, ends = starts or clip:GetStart() == first, ends or clip:GetEnd() == last
+        end
+    end
+    return starts and ends and found or nil
+end
+
+-- Lock all but these clips' track and their linked sound's, so the edit leaves the
 -- others whole. Returns the kept tracks, or nil if the user had locked one of those.
-local function lock_others(clip)
+local function lock_others(clips)
     local keep = {["video" .. TRACK] = {"video", TRACK}}
-    for _, linked in ipairs(clip:GetLinkedItems() or {}) do
-        local place = linked:GetTrackTypeAndIndex()
-        keep[place[1] .. place[2]] = {place[1], place[2]}
+    for _, clip in ipairs(clips) do
+        for _, linked in ipairs(clip:GetLinkedItems() or {}) do
+            local place = linked:GetTrackTypeAndIndex()
+            keep[place[1] .. place[2]] = {place[1], place[2]}
+        end
     end
     for _, track in pairs(keep) do
         if timeline:GetIsTrackLocked(track[1], track[2]) then return nil end
@@ -93,13 +110,13 @@ end
 
 -- Closing a gap takes out everything between the first and last frame removed. So
 -- sound that runs past its picture would take part of the next clips with it.
-local function gap_is_clean(clip, tracks, gone)
+local function gap_is_clean(from, to, tracks, gone)
     for _, track in pairs(tracks) do
         for _, item in ipairs(timeline:GetItemListInTrack(track[1], track[2]) or {}) do
             local first, last = item:GetStart(), item:GetEnd()
             if gone[item:GetUniqueId()] then
-                if first < clip:GetStart() or last > clip:GetEnd() then return false end
-            elseif first < clip:GetEnd() and last > clip:GetStart() then
+                if first < from or last > to then return false end
+            elseif first < to and last > from then
                 return false
             end
         end
@@ -107,15 +124,19 @@ local function gap_is_clean(clip, tracks, gone)
     return true
 end
 
-local function delete_clip(clip, tracks)
-    local items, gone = {clip}, {[clip:GetUniqueId()] = true}
-    for _, linked in ipairs(clip:GetLinkedItems() or {}) do
-        items[#items + 1] = linked
-        gone[linked:GetUniqueId()] = true
+local function delete_clips(clips, tracks)
+    local items, gone, from, to = {}, {}, math.huge, 0
+    local function add(item)
+        if not gone[item:GetUniqueId()] then items[#items + 1] = item end
+        gone[item:GetUniqueId()] = true
     end
-    if CLOSE_GAP and not gap_is_clean(clip, tracks, gone) then return OVERLAP end
-    local length = CLOSE_GAP and clip:GetEnd() - clip:GetStart() or 0
-    local expected = layout(tracks, gone, clip:GetEnd(), length)
+    for _, clip in ipairs(clips) do
+        from, to = math.min(from, clip:GetStart()), math.max(to, clip:GetEnd())
+        add(clip)
+        for _, linked in ipairs(clip:GetLinkedItems() or {}) do add(linked) end
+    end
+    if CLOSE_GAP and not gap_is_clean(from, to, tracks, gone) then return OVERLAP end
+    local expected = layout(tracks, gone, to, CLOSE_GAP and to - from or 0)
     timeline:DeleteClips(items, CLOSE_GAP)
     for _ = 1, 40 do
         if layout(tracks) == expected then return DONE end
@@ -153,8 +174,20 @@ local function edit()
     if CLIP then
         local clip, problem = clip_by_place()
         if not clip then return problem end
-        local tracks = lock_others(clip)
-        return tracks and delete_clip(clip, tracks) or LOCKED
+        local tracks = lock_others({clip})
+        return tracks and delete_clips({clip}, tracks) or LOCKED
+    end
+    if UNTIL then
+        local last = timeline:GetStartFrame() + math.floor(UNTIL * fps + 0.5)
+        if last <= cut then return REVERSED end
+        local clips = clips_between(cut, last)
+        if not clips then return NOT_AT_CUTS end
+        -- Resolve closes up by the length of the clips, so an empty space would stay behind.
+        local filled = 0
+        for _, clip in ipairs(clips) do filled = filled + clip:GetEnd() - clip:GetStart() end
+        if CLOSE_GAP and filled < last - cut then return HOLE_INSIDE end
+        local tracks = lock_others(clips)
+        return tracks and delete_clips(clips, tracks) or LOCKED
     end
     if ACTION == "cut" and starts_at(cut) then return ALREADY_CUT end
     local clip
@@ -177,9 +210,9 @@ local function edit()
         end
     end
 
-    local tracks = lock_others(clip)
+    local tracks = lock_others({clip})
     if not tracks then return LOCKED end
-    if ACTION == "delete" then return delete_clip(clip, tracks) end
+    if ACTION == "delete" then return delete_clips({clip}, tracks) end
 
     local h, m, s, f = first:match("(%d+):(%d+):(%d+):(%d+)")
     local frames = ((h * 60 + m) * 60 + s) * fps + f + offset
@@ -195,7 +228,7 @@ local function edit()
         elseif cut_everywhere(cut, tracks) then
             local piece = starts_at(ACTION == "trim start" and first_frame or cut)
             -- The cut is already made, so any problem now must not read as "nothing was changed".
-            return delete_clip(piece, tracks) == DONE and DONE or FAILED
+            return delete_clips({piece}, tracks) == DONE and DONE or FAILED
         end
         -- Hold the playhead in place in case the user moves it.
         if timeline:GetCurrentTimecode() ~= timecode then timeline:SetCurrentTimecode(timecode) end

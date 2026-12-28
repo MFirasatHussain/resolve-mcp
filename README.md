@@ -82,7 +82,7 @@ undo, repeated edits, more than 10 at once, and any time or place that was not i
 
 When a request is unclear it asks about that part, such as "Which clip is the blurry one?". Answer with just
 "the second one" and it finishes the edit, or say "never mind". It cannot see the picture, and it remembers
-only the question it just asked. "Cut at 5 and 10 and delete the middle one" means the piece between the cuts.
+only the question it just asked. "Cut at 5 and 10 and delete the middle one" removes everything between the two cuts.
 
 ## Files
 

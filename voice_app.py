@@ -132,8 +132,8 @@ def result_lines(text: str) -> list[tuple[str, str, str]]:
         start, _, rest = line.partition(": ")
         if start == "Question" and rest:
             lines.append(("?", look.ASK, rest))
-        elif start in ("Done", "Failed") and rest:
-            mark, shade = ("\u2713", look.GOOD) if start == "Done" else ("\u2715", look.BAD)
+        elif start in ("Done", "Already done", "Failed") and rest:
+            mark, shade = ("\u2713", look.GOOD) if start != "Failed" else ("\u2715", look.BAD)
             lines.append((mark, shade, rest[0].upper() + rest[1:]))
         else:
             lines.append(("", look.QUIET, line))

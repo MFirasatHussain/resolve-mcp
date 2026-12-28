@@ -296,6 +296,36 @@ def check_delete() -> None:
     same(layout(), {"V1": "0-144 144-288", "A1x": "20-164", **others})
 
 
+def check_delete_stretch() -> None:
+    build_timeline()
+    add_overlay_and_music()
+    others = {"V2": "250-350", "A2": "100-240"}
+
+    def now(track: str) -> None:
+        same(layout(), {"V1": track, "A1": track, **others})
+        require_test_project()
+
+    require_test_project()
+    live.cut(5)
+    live.cut(10)
+    before = "0-120 120-144 144-240 240-288 288-432"
+    now(before)
+    refused(lambda: live.delete(5, until=9), "both of its ends")
+    refused(lambda: live.delete(4, until=10), "both of its ends")
+    now(before)
+    server.delete_clip(5, until_seconds=10)  # Two clips, because there was already a cut at 6 seconds.
+    now("0-120 120-168 168-312")
+    undo(1)  # Takes back the last layout(), which renamed the timeline.
+    undo(5)  # Still one step, plus two for each of the two other tracks.
+    now(before)
+    live.delete(5, until=10, close_gap=False)
+    now("0-120 240-288 288-432")
+    refused(lambda: live.delete(0, until=12), "empty space in that stretch")
+    now("0-120 240-288 288-432")
+    live.delete(0, until=12, close_gap=False)
+    now("288-432")
+
+
 def check_trim() -> None:
     build_timeline()
     add_overlay_and_music()
@@ -385,30 +415,15 @@ def check_delete_by_place() -> None:
 
 def check_local_model() -> None:
     """Plain requests, through the small model and the MCP server, to the timeline. Needs Ollama."""
-    build_timeline()
-    add_overlay_and_music()
     others = {"V2": "250-350", "A2": "100-240"}
 
-    async def requests() -> None:
+    async def requests(steps: list[tuple[str, str]]) -> None:
+        build_timeline()
+        add_overlay_and_music()
         server_file = StdioServerParameters(command=sys.executable, args=[str(local_edit.SERVER)])
         async with Client(server_file) as client:
             talk = local_edit.Talk()
-            for request, main_track in [
-                ("cut at 2 and 4 seconds", "0-48 48-96 96-144 144-288 288-432"),
-                ("um can you split it at ten seconds please", "0-48 48-96 96-144 144-240 240-288 288-432"),
-                ("remove the clip at 3 seconds but leave the gap", "0-48 96-144 144-240 240-288 288-432"),
-                ("delete the clips at 5 and 11 seconds", "0-48 96-192 192-336"),
-                ("undo that", "0-48 96-192 192-336"),
-                ("get rid of the blurry one", "0-48 96-192 192-336"),  # Asks which one that is.
-                ("the last one", "0-48 96-192"),
-                ("Cut the clip at 5th and the 7th second and then delete the one that's in the middle.",
-                 "0-48 96-120 120-144"),
-                ("delete the middle clip and leave the gap", "0-48 120-144"),
-                ("cut at 1 second", "0-24 24-48 120-144"),
-                ("cut half a second after 5 seconds", "0-24 24-48 120-132 132-144"),
-                ("delete the middle one, don't close the gap", "0-24 24-48 120-132 132-144"),  # Asks which of two.
-                ("the later one", "0-24 24-48 132-144"),
-            ]:
+            for request, main_track in steps:
                 require_test_project()
                 started = time.monotonic()
                 try:
@@ -418,10 +433,30 @@ def check_local_model() -> None:
                 print(f"  {request!r}, {time.monotonic() - started:.1f} s: {'; '.join(shown)}", flush=True)
                 same(layout(), {"V1": main_track, "A1": main_track, **others})
 
-    asyncio.run(requests())
+    asyncio.run(requests([
+        # There is already a cut at 6 seconds, inside the first stretch and at the start of the second.
+        ("Cut at 5 and 10 seconds and then delete the one in the middle.", "0-120 120-168 168-312"),
+        ("cut at 5 and 8 seconds, then delete the middle piece and leave the gap", "0-120 192-312"),
+    ]))
+    asyncio.run(requests([
+        ("cut at 2 and 4 seconds", "0-48 48-96 96-144 144-288 288-432"),
+        ("um can you split it at ten seconds please", "0-48 48-96 96-144 144-240 240-288 288-432"),
+        ("remove the clip at 3 seconds but leave the gap", "0-48 96-144 144-240 240-288 288-432"),
+        ("delete the clips at 5 and 11 seconds", "0-48 96-192 192-336"),
+        ("undo that", "0-48 96-192 192-336"),
+        ("get rid of the blurry one", "0-48 96-192 192-336"),  # Asks which one that is.
+        ("the last one", "0-48 96-192"),
+        ("Cut the clip at 5th and the 7th second and then delete the one that's in the middle.",
+         "0-48 96-120 120-144"),
+        ("delete the middle clip and leave the gap", "0-48 120-144"),
+        ("cut at 1 second", "0-24 24-48 120-144"),
+        ("cut half a second after 5 seconds", "0-24 24-48 120-132 132-144"),
+        ("delete the middle one, don't close the gap", "0-24 24-48 120-132 132-144"),  # Asks which of two.
+        ("the later one", "0-24 24-48 132-144"),
+    ]))
 
 
-CHECKS = [check_cut, check_delete, check_delete_by_place, check_trim]
+CHECKS = [check_cut, check_delete, check_delete_by_place, check_delete_stretch, check_trim]
 if "--local" in sys.argv:
     CHECKS = [check_local_model]
 
