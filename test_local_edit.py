@@ -145,6 +145,8 @@ def check_all() -> None:
         assert [at for _, at in calls] == expected and "Question" not in shown, (request, calls, shown)
     assert run("delete the last clip", place(-1, close_gap=False))[1] == "Done: delete the last clip, leaving the gap"
 
+    assert run("cut at 1 second", cut(1.0))[1] == "Done: cut at 1 second"
+
     # A short answer finishes the request. A new request or "never mind" drops the question.
     talk = local_edit.Talk()
     assert run("delete the blurry one", text="Which clip is the blurry one?", talk=talk)[1].startswith("Question: Which")

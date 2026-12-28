@@ -214,7 +214,7 @@ def describe(name: str, arguments: dict) -> str:
         text = f"delete the {number.get(clip, clip)} clip" if clip in number or type(clip) is str else (
             f"delete clip {clip}" if clip > 0 else f"delete clip {-clip} from the end")
     else:
-        text = f"{'cut' if name == 'cut_timeline' else 'delete the clip'} at {arguments['seconds']:g} seconds"
+        text = f"{'cut' if name == 'cut_timeline' else 'delete the clip'} at {arguments['seconds']:g} second{'' if arguments['seconds'] == 1 else 's'}"
     if arguments.get("video_track", 1) != 1:
         text += f" on track {arguments['video_track']}"
     return text if arguments.get("close_gap", True) else text + ", leaving the gap"

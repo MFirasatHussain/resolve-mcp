@@ -3,6 +3,19 @@
 Newest first. Each run adds: what changed, why it was chosen, how it was tested, what
 is not proven, and anything to try by hand.
 
+## 2026-12-27: "The middle one", sums, and questions
+
+- **Changed:** `delete_clip` also takes a place: first, last, middle or a number. Code does the sums. When a request
+  is unclear, it asks about that part and a short answer finishes it. The local model was trained again (LoRA, rank 16).
+- **Why:** on video, "delete the one that's in the middle" deleted the first clip. Firasat asked for this.
+- **Tool choice, through the app's code:** 205 of 205 old requests and 97 of 97 new ones, plus 16 of 16 questions
+  with answers. Claude wrote the practice and the tests, and the practice covers wording the old tests had missed.
+  The new set was locked first and scored 95 before a fix to how replies are read. Expect less in real use.
+- **Speech:** 24 of 24 phrases spoken by two computer voices.
+- **Tested in the real Resolve:** `live_check.py`, and `live_check.py --local` with the sentence from the video.
+- **Not proven:** a real voice with the new phrases, and big projects.
+- **Good to know:** needs the new model, `voice-davinci-gemma-v2` in Ollama. The published one does not know places.
+
 ## 2026-12-27: A window for editing by voice
 
 - **Changed:** new `voice_app.py`: press, speak, press again. sounddevice records, Whisper `base.en` writes the text,
