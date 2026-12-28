@@ -49,6 +49,10 @@ def check(folder: Path) -> None:
     refused("for only part of its length", [{**clip, "track": 2, "frames": 40}], [word])
     refused("zoom and size must be above 0", [{**clip, "zoom": 0}])
     refused("the move must end after it starts", [{**clip, "move": {"zoom": 2, "start_frame": 9, "end_frame": 9}}])
+    refused("the crop must leave some", [{**clip, "crop": {"left": 60, "right": 40}}])
+    refused("its fades cannot take 31", [{**clip, "fade_in": 20, "fade_out": 11}])
+    refused("its fades cannot take 40", [clip], [{**word, "track": 2, "video_inside": False, "fade_in": 40}])
+    refused("grain must be between", [{**clip, "grain": 2}])
     refused("speed must be", [{**clip, "speed": 0}])
     refused("at least one clip", [])
     refused("Names cannot", [clip], new_project="a:b")
@@ -61,9 +65,10 @@ def check(folder: Path) -> None:
         {"path": logo, "start_frame": 30, "frames": 10, "video_inside": True},
         {**clip, "start_frame": 30, "frames": 10, "track": 2, "from_seconds": 1, "speed": 50},
         {**clip, "start_frame": 50, "x": 108, "y": 192, "move": {"zoom": 2, "end_frame": 15}},
+        {**clip, "start_frame": 90, "from_seconds": 1, "rotate": 20, "crop": {"left": 9, "top": 30}, "fade_in": 15},
     ], [word], 30, size)
     assert [(item["track"], item["start_frame"], item["blend"]) for item in items] == [
-        (1, 0, "shape"), (1, 30, "shape"), (1, 50, "normal"), (2, 0, "inside"), (2, 30, "inside"),
+        (1, 0, "shape"), (1, 30, "shape"), (1, 50, "normal"), (1, 90, "normal"), (2, 0, "inside"), (2, 30, "inside"),
     ]
     file = build.write("resolve-mcp self test", items, None, 0, 30, size)
     try:
@@ -73,6 +78,7 @@ def check(folder: Path) -> None:
     # Titles are added later in Resolve, so the first word is still a gap here.
     assert [(part.tag, part.get("offset"), part.get("duration")) for part in spine] == [
         ("gap", "0s", "1s"), ("video", "1s", "1/3s"), ("gap", "4/3s", "1/3s"), ("clip", "5/3s", "1s"),
+        ("gap", "8/3s", "1/3s"), ("clip", "3s", "1s"),
     ]
     slow = spine[1].find("clip")
     # At half speed, 1 second into the file is 2 seconds into the slowed clip.
@@ -84,3 +90,10 @@ def check(folder: Path) -> None:
     assert moving.get("position") == "5.625 31.6049", moving.attrib
     keys = [(key.get("time"), key.get("value")) for key in moving.iter("keyframe")]
     assert keys == [("0s", "3.16049 3.16049"), ("1/2s", "6.32099 6.32099")], keys
+    look = spine[5]
+    assert look.find("adjust-transform").get("rotation") == "-20"
+    # In a frame 1080 wide, the whole 16:9 picture is 607.5 high.
+    crop = next(item for item in items if any(item["crop"]))
+    assert [round(float(cut), 2) for cut in build.crop_pixels(crop, size).split(", ")] == [97.2, 0, 182.25, 0]
+    keys = [(key.get("time"), key.get("value")) for key in look.find("adjust-blend").iter("keyframe")]
+    assert keys == [("1s", "0"), ("3/2s", "1"), ("2s", "1")], keys

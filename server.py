@@ -241,6 +241,15 @@ class Move(BaseModel):
     end_frame: int | None = Field(None, description="When it ends. Leave out for the end of the clip")
 
 
+class Crop(BaseModel):
+    """How much to cut off each side of the picture, in percent of its width or height."""
+
+    left: float = 0
+    right: float = 0
+    top: float = 0
+    bottom: float = 0
+
+
 class Clip(BaseModel):
     """A video or still image on the timeline."""
 
@@ -257,6 +266,14 @@ class Clip(BaseModel):
     x: float = Field(0, description="Pixels to the right of the center")
     y: float = Field(0, description="Pixels above the center")
     move: Move | None = Field(None, description="Zoom or pan to here while it plays")
+    rotate: float = Field(0, description="Degrees to tilt it clockwise. Negative tilts it the other way")
+    crop: Crop | None = Field(None, description=(
+        "Show only part of the picture, such as a strip with the eyes. That part stays where it was, so use x and y to move it"
+    ))
+    fade_in: int = Field(0, description="Frames it takes to appear from nothing. What is on the tracks below shows through")
+    fade_out: int = Field(0, description="Frames it takes to disappear at its end")
+    black_and_white: bool = False
+    grain: float = Field(0, description="Film grain, from 0 for none to 1 for heavy")
     video_inside: bool = Field(False, description=(
         "For an image with a clear background, such as a logo: the video on the track above shows only inside it"
     ))
@@ -276,6 +293,8 @@ class Title(BaseModel):
     ))
     x: float = Field(0, description="Pixels to the right of the center")
     y: float = Field(0, description="Pixels above the center")
+    fade_in: int = Field(0, description="Frames it takes to appear from nothing. What is on the tracks below shows through")
+    fade_out: int = Field(0, description="Frames it takes to disappear at its end")
     video_inside: bool = Field(False, description="The video on the track above shows only inside the letters")
 
 
@@ -294,15 +313,18 @@ def build_edit(
     """Build a whole edit in DaVinci Resolve as a new timeline, and open it.
 
     Use this to make an edit from clips: several tracks, any part of each clip,
-    slow motion, zooms and pans, titles, a logo, and black where nothing is
-    placed. The user does not need to click anything. It never changes a timeline
+    slow motion, zooms and pans, tilted or cropped pictures, fades, black and white,
+    film grain, titles, a logo, and black where nothing is placed. The user does not need to click anything. It never changes a timeline
     that already exists. To change a finished edit, use the other tools or build
     it again under a new name. To cut on the beat, get frames from suggest_cuts,
     with the same fps. The default size is vertical video.
 
     For video that shows only inside letters or a logo, with black around it: put
     the title or image on track 1 with video_inside, and the video on track 2 at
-    the same time. For lyrics word by word, use one title per word.
+    the same time. To flash a picture over a shot, put it on a higher track for a few
+    frames. An image with a clear background covers only its own shape. To change a shot
+    slowly to black and white, put the same part of it on a higher track with
+    black_and_white and fade_in. For lyrics word by word, use one title per word.
 
     With new_project it saves and closes the open project, then makes a project
     with that name. Only do that when the user asks for a new project. Otherwise

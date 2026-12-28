@@ -31,6 +31,8 @@ def build(
     placed = ", ".join(
         "{" + ", ".join([
             str(item["track"]), str(item["start_frame"]), str(item["end"]), text(item["blend"]),
+            "true" if item.get("black_and_white") else "false", repr(float(item.get("grain", 0))),
+            str(item.get("fade_in", 0)), str(item.get("fade_out", 0)), f"{{{crop_pixels(item, size)}}}",
             *([text(item[key]) for key in ("text", "font", "style")] if "text" in item else []),
             *([repr(float(item[key])) for key in ("size", "x", "y")] if "text" in item else []),
         ]) + "}" for item in items
@@ -42,6 +44,17 @@ def build(
     }, BUILD_SECONDS)
     return {"project": project, "timeline": name, "clips": len(clips), "titles": len(titles),
             "frames": max(item["end"] for item in items), "fps": fps}
+
+
+def crop_pixels(item: dict, size: tuple[int, int]) -> str:
+    """The crop as Resolve's script counts it: pixels of the picture as fitted in the frame, before any zoom.
+
+    A crop in the timeline file goes wrong for pictures of another shape than the frame.
+    """
+    if not any(item["crop"]):
+        return ""
+    width, height = (side * share for side, share in zip(size, item["shape"]))
+    return ", ".join(repr(float(cut / 100 * side)) for cut, side in zip(item["crop"], (width, width, height, height)))
 
 
 def text(value: str) -> str:
@@ -77,6 +90,15 @@ def check(clips: list[dict], titles: list[dict], fps: int, size: tuple[int, int]
             raise ValueError(f"{label} must start at frame 0 or later and last at least 1 frame")
         if item.get("zoom", 1) <= 0 or item.get("size", 1) <= 0:
             raise ValueError(f"{label}: zoom and size must be above 0")
+        if min(fades := (item.get("fade_in", 0), item.get("fade_out", 0))) < 0 or sum(fades) > item["frames"]:
+            raise ValueError(f"{label} lasts {item['frames']} frames, so its fades cannot take {sum(fades)}")
+        if not 0 <= item.get("grain", 0) <= 1:
+            raise ValueError(f"{label}: grain must be between 0 and 1")
+        crop = item.get("crop") or {}
+        item["crop"] = [crop.get(side, 0) for side in ("left", "right", "top", "bottom")]
+        left, right, top, bottom = item["crop"]
+        if min(item["crop"]) < 0 or left + right >= 100 or top + bottom >= 100:
+            raise ValueError(f"{label}: the crop must leave some of the picture")
         if "media" in item and "seconds" in item["media"]:
             if not 1 <= item["speed"] <= 1000:
                 raise ValueError(f"{label}: speed must be between 1 and 1000 percent")
@@ -214,7 +236,7 @@ def add(parent: ET.Element, item: dict, ids: dict, fps: int, size: tuple[int, in
         return {"scale": f"{zoom:.6g} {zoom:.6g}", "position": f"{x * 100 / size[1]:.6g} {y * 100 / size[1]:.6g}"}
 
     first = values(item["zoom"], item["x"], item["y"])
-    transform = ET.SubElement(element, "adjust-transform", anchor="0 0", **first)
+    transform = ET.SubElement(element, "adjust-transform", anchor="0 0", rotation=f"{-item.get('rotate', 0):.6g}", **first)
     move = item.get("move")
     if move:
         ends = [move.get(key) for key in ("zoom", "x", "y")]
@@ -228,6 +250,13 @@ def add(parent: ET.Element, item: dict, ids: dict, fps: int, size: tuple[int, in
                 keys = ET.SubElement(param, "keyframeAnimation")
                 for at, value in ((begin, first[key]), (finish, last[key])):
                     ET.SubElement(keys, "keyframe", time=time(start + Fraction(at, fps)), value=value, curve="linear")
+    fade_in, fade_out, length = item.get("fade_in", 0), item.get("fade_out", 0), item["frames"]
+    if fade_in or fade_out:
+        amount = ET.SubElement(ET.SubElement(element, "adjust-blend", amount="1"), "param", name="amount", value="1")
+        keys = ET.SubElement(amount, "keyframeAnimation")
+        points = {0: 0 if fade_in else 1, fade_in: 1, length - fade_out: 1, length: 0 if fade_out else 1}
+        for at, value in points.items():
+            ET.SubElement(keys, "keyframe", time=time(start + Fraction(at, fps)), value=str(value), curve="linear")
     if "source" in item:
         ET.SubElement(element, "video", ref=ids[item["path"]], offset="0s", start="0s", duration=time(item["media"]["seconds"]))
     return element

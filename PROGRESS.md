@@ -3,6 +3,16 @@
 Newest first. Each run adds: what changed, why it was chosen, how it was tested, what
 is not proven, and anything to try by hand.
 
+## 2026-12-27: Tilt, crop, fades, black and white, grain
+
+- **Changed:** clips in `build_edit` take `rotate`, `crop`, `fade_in`, `fade_out`, `black_and_white` and `grain`. Titles fade too.
+- **Why:** Firasat wants to remake a reel where comic art flashes over film shots, and these were the missing pieces.
+- **Tested in the real Resolve:** `check_build` reads the settings back, except the fades. Rendered frames were also looked
+  at: fades, slow motion, tall and very wide pictures, a clear background, wide and vertical frames.
+- **Good to know:** a crop in the timeline file goes wrong when the picture's shape differs from the frame, so the script sets it.
+- **Not proven:** the reel itself. Pictures need a clear background already, since nothing here cuts a person out of a photo.
+  Its black and white has more contrast than ours.
+
 ## 2026-12-27: Build a whole edit (`build_edit`)
 
 - **Changed:** one tool call builds a finished edit as a new timeline: several tracks, any part of a clip, slow motion,

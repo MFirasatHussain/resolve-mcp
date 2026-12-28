@@ -31,6 +31,9 @@ an even number of clips, two share the middle, so nothing changes and it asks wh
 
 - any part of each clip, on any track, with black where nothing is placed
 - slow motion, zooms and positions, and zooms or pans that move while the clip plays
+- pictures tilted, cropped to a piece, or flashed over a shot for a few frames. An image with a clear
+  background covers only its own shape
+- fades in and out, black and white, and film grain
 - titles as normal Text+ titles, in any installed font
 - video that shows only inside letters or a logo
 - a song underneath
@@ -38,7 +41,8 @@ an even number of clips, two share the middle, so nothing changes and it asks wh
 It never changes a timeline that already exists. `build.py` writes the edit as an `.fcpxml` file in `timelines/`,
 and a script in Resolve imports it, adds the titles and compares every clip's place with the request. A new project
 saves and closes the one that is open. Positions are pixels on screen, so Resolve's Inspector shows other numbers
-for clips of another shape than the frame. Colors, transitions and sound effects are not covered yet.
+for clips of another shape than the frame. Color looks other than black and white, transitions other than fades,
+and sound effects are not covered yet.
 
 ## How live edits work
 

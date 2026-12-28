@@ -467,12 +467,14 @@ def check_build() -> None:
         {"path": video, "start_frame": 0, "frames": 20, "track": 2},
         {"path": video, "start_frame": 30, "frames": 60, "from_seconds": 1, "speed": 50, "zoom": 1.5,
          "move": {"zoom": 2, "x": 100}},
+        {"path": video, "start_frame": 30, "frames": 60, "track": 2, "speed": 50, "rotate": 20, "crop": {"left": 25, "top": 10},
+         "fade_in": 12, "black_and_white": True, "grain": 0.5},
     ]
     titles = [
         {"text": word, "start_frame": start, "frames": 10, "font": "Arial", "style": "Bold", "size": 0.3, "video_inside": True}
         for word, start in (("ONE", 0), ("TWO", 10))
     ]
-    expected = {"V1": "0-10 10-20 30-90", "V2": "0-20", "A1": "0-90"}
+    expected = {"V1": "0-10 10-20 30-90", "V2": "0-20 30-90", "A1": "0-90"}
 
     def details() -> str:
         return run("""
@@ -480,17 +482,23 @@ def check_build() -> None:
             for track = 1, 2 do
                 for _, clip in ipairs(timeline:GetItemListInTrack("video", track)) do
                     local comp = clip:GetFusionCompByIndex(1)
-                    local text = comp and comp:FindTool("Template").StyledText[0]
+                    local title = comp and comp:FindTool("Template")
+                    local text = title and title.StyledText[0]
+                    local look = comp and comp:FindTool("FilmGrain1") and comp:FindTool("BrightnessContrast1") and " look" or ""
                     local mode = clip:GetProperty("CompositeMode")
                     local kind = mode == resolve.COMPOSITE_ALPHA and "shape" or mode == resolve.COMPOSITE_FOREGROUND and "inside"
                     parts[#parts + 1] = (text or "clip") .. " " .. (kind or "normal") .. " "
-                        .. string.format("%.0f %.2f", clip:GetSpeed().Percentage, clip:GetProperty("ZoomX"))
+                        .. string.format("%.0f %.2f", clip:GetSpeed().Percentage, clip:GetProperty("ZoomX")) .. look
+                    if clip:GetProperty("RotationAngle") ~= 0 then
+                        parts[#parts] = parts[#parts] .. string.format(" %.0f %.0f %.0f", clip:GetProperty("RotationAngle"),
+                            clip:GetProperty("CropLeft"), clip:GetProperty("CropTop"))
+                    end
                 end
             end
             report(table.concat(parts, ", "))
         """)
 
-    found = "ONE shape 100 1.00, TWO shape 100 1.00, clip normal 50 4.74, clip inside 100 3.16"
+    found = "ONE shape 100 1.00, TWO shape 100 1.00, clip normal 50 4.74, clip inside 100 3.16, clip normal 50 3.16 look -20 270 61"
     require_test_project()
     build.build(name, clips, titles, video, fps=FPS)
     # This comes before layout(), which renames the timeline.
