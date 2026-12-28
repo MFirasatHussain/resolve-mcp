@@ -117,7 +117,9 @@ def blur(values: np.ndarray, reach: int) -> np.ndarray:
 
 
 def read(path: str, seconds: float, width: int, height: int) -> np.ndarray:
-    data = ffmpeg(["-ss", str(seconds), "-i", path, "-frames:v", "1",
+    # Seeking in a still image finds nothing, even at 0.
+    seek = ["-ss", str(seconds)] if seconds else []
+    data = ffmpeg([*seek, "-i", path, "-frames:v", "1",
                    "-vf", f"scale={width}:{height},bilateral=sigmaS=5:sigmaR=0.1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"])
     if len(data) != width * height * 3:
         raise ValueError(f"Could not read a picture at {seconds:g} seconds in {Path(path).name}")

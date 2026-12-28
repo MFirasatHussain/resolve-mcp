@@ -122,7 +122,7 @@ def timeline_name() -> str:
     return title.CurrentName if title else ""
 
 
-def run(lua: str) -> str:
+def run(lua: str, seconds: float = 8) -> str:
     """Run Lua in the test project. Its report() text is returned."""
     resolve = require_test_project()
     token = str(time.monotonic_ns())
@@ -140,7 +140,7 @@ project:GetCurrentTimeline():SetName("{token} " .. text .. " end")
     live.SCRIPT.write_text(script, encoding="utf-8")
     try:
         resolve.press("Workspace", "Scripts", live.SCRIPT.stem)
-        wait(lambda: timeline_name().startswith(token), 8, "the script to report")
+        wait(lambda: timeline_name().startswith(token), seconds, "the script to report")
         time.sleep(live.SETTLE_SECONDS)
     finally:
         live.SCRIPT.write_text(live.IDLE, encoding="utf-8")
@@ -516,7 +516,46 @@ def check_build() -> None:
     refused(lambda: build.build("other", clips, titles, new_project=project, fps=FPS), "a project with that name already exists")
 
 
-CHECKS = [check_cut, check_delete, check_delete_by_place, check_delete_stretch, check_trim, check_build]
+def check_still_picture() -> None:
+    """A still image must grow and fade out. Only a render shows whether Resolve kept that."""
+    build_timeline()
+    picture, name = MEDIA / "white.png", f"still {time.monotonic_ns()}"
+    if not picture.exists():
+        subprocess.run(
+            [imageio_ffmpeg.get_ffmpeg_exe(), "-v", "error", "-f", "lavfi", "-i", "color=white:size=640x360",
+             "-frames:v", "1", str(picture)], check=True, stdin=subprocess.DEVNULL,
+        )
+    require_test_project()
+    build.build(name, [{"path": str(picture), "start_frame": 0, "frames": 48, "zoom": 0.5, "move": {"zoom": 1},
+                        "fade_out": 12}], [], fps=FPS, size=(1920, 1080))
+    movie = MEDIA / f"{name}.mp4"
+    run(f"""
+        project:SetCurrentRenderFormatAndCodec("mp4", "H264")
+        project:SetRenderSettings({{SelectAllFrames = true, TargetDir = "{MEDIA.as_posix()}", CustomName = "{name}",
+            ExportVideo = true, ExportAudio = false, FormatWidth = 1920, FormatHeight = 1080}})
+        local job = project:AddRenderJob()
+        project:StartRendering({{job}}, false)
+        while project:IsRenderingInProgress() do bmd.wait(0.3) end
+        project:DeleteRenderJob(job)
+        resolve:OpenPage("edit")  -- The report is read there.
+    """, 60)
+
+    def light() -> bytes:
+        """The average brightness of every frame, once the render is finished."""
+        return subprocess.run(
+            [imageio_ffmpeg.get_ffmpeg_exe(), "-v", "error", "-i", str(movie), "-vf", "scale=1:1:flags=area,format=gray",
+             "-f", "rawvideo", "-"], stdin=subprocess.DEVNULL, capture_output=True,
+        ).stdout
+
+    try:
+        frames = wait(lambda: movie.exists() and len(found := light()) == 48 and found, 10, "the render")
+    finally:
+        movie.unlink(missing_ok=True)
+    # It starts at a quarter of the frame, is still growing at frame 30, and is almost gone at the end.
+    assert 45 < frames[0] < 85 and frames[30] > frames[0] + 50 and frames[47] < 45, list(frames)
+
+
+CHECKS = [check_cut, check_delete, check_delete_by_place, check_delete_stretch, check_trim, check_build, check_still_picture]
 if "--local" in sys.argv:
     CHECKS = [check_local_model]
 

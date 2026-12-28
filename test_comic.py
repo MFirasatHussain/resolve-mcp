@@ -40,6 +40,10 @@ def check_all() -> None:
         found = {tuple(color) for color in piece[:, :155, :3].reshape(-1, 3)}
         assert {(0x20, 0x40, 0x80), (0xFF, 0xE0, 0x80)} < found and len(found) == 3, found
 
+        photo = str(folder / "photo.jpg")
+        comic.ffmpeg(["-i", video, "-frames:v", "1", photo])
+        assert pixels(comic.make(photo, str(folder / "from photo.png"))).shape == (180, 320, 4)
+
         new = str(folder / "new.png")
         refused("already a file", video, str(folder / "half.png"))
         refused("must be saved as a .png", video, str(folder / "new.jpg"))
