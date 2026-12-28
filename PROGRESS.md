@@ -3,6 +3,17 @@
 Newest first. Each run adds: what changed, why it was chosen, how it was tested, what
 is not proven, and anything to try by hand.
 
+## 2026-12-27: Build a whole edit (`build_edit`)
+
+- **Changed:** one tool call builds a finished edit as a new timeline: several tracks, any part of a clip, slow motion,
+  moving zooms, Text+ titles, and video that shows only inside letters or a logo. iPhone clips are now read at their
+  whole frame rate (60, not 59.94), also in `make_timeline`.
+- **Why:** Firasat asked whether the tools could remake an edit of theirs, made by hand. They could not.
+- **Tested:** that 414-frame edit was rebuilt with one call and compared with a render of a copy of it. Every frame
+  matched, with an average difference below 0.5 of 255. `check_build` covers it in the real Resolve with generated clips.
+- **Not proven:** other fonts, frame rates other than 30, and images of other shapes. A missing font is not noticed.
+  The cuts were copied from his edit, so this shows that the tool can build it, not that Claude would choose them.
+
 ## 2026-12-27: Delete everything between two cuts
 
 - **Changed:** `delete_clip` takes `until_seconds`, to delete all clips between two cuts as one edit. "Cut at 5 and 10

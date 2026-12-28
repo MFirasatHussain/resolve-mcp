@@ -23,7 +23,7 @@ It takes about 5 seconds. "Tool ... failed" lines are expected; "All checks pass
 - Raise `ValueError` with a plain-English message; `server.py` turns it into a `ToolError`.
 - Subprocesses need `stdin=subprocess.DEVNULL`.
 - Each tool's docstring is what Claude reads to choose it, so keep it accurate.
-- Status numbers in `live.py` and `resolve_scripts/edit.lua` must match.
+- Status numbers in `live.py` and the scripts in `resolve_scripts` must match, and stay below 24.
 - Keep the code small. Update README.md and `test_server.py` with every tool change.
 
 ## Testing in the real Resolve
@@ -41,6 +41,9 @@ Resolve, or 30 if a test project is already open. Exit code 3 means the user has
   A script started while another is still running is ignored. Resolve's API closes gaps on every
   unlocked track, so lock the others first. Each lock is an undo step (see Edit > History).
   Two live checks at once, such as from another worktree, edit each other's timeline. Run one at a time.
+  Scripts cannot set keyframes or change titles that come from a file, but an imported FCPXML brings
+  keyframes along, and Text+ titles can be inserted at the end and moved. The "fill" scaling does nothing
+  on clips with a changed speed. Pan and Tilt count from the picture as it fits in the frame, not from the frame.
   Generated video needs `-pix_fmt yuv420p`, or Resolve imports only its sound.
 
 ## Safety

@@ -44,6 +44,9 @@ REASONS = {
     13: "Nothing was changed: that trim would take off all of the clip on video track {track}, or none of it",
     14: "Nothing was changed: that clip's sound does not start or end together with its picture there, so "
         "one trim would not fit both",
+    18: "Nothing was made: this project already has a timeline with that name. Pick another name",
+    19: "Nothing was made: a project with that name already exists. Pick another name",
+    20: "Resolve could not import the edit, so no timeline was made",
 }
 
 MIDDLES = ("middle", "earlier middle", "later middle")
@@ -83,14 +86,17 @@ class Resolve:
 
     def status(self) -> int | None:
         """The number the script is showing: the In/Out length, in frames."""
-        labels = self.window.FindAll(
-            uia.TreeScope_Descendants, self.where(uia.UIA_ClassNamePropertyId, "UiTimeCodeLabel")
-        )
-        for index in range(labels.Length):
-            label = labels.GetElement(index)
-            if "widgetEditTimelinePlayer" in label.CurrentAutomationId:
-                hours, minutes, seconds, frames = (int(part) for part in re.split("[:;]", label.CurrentName))
-                return None if hours or minutes or seconds else frames
+        try:
+            labels = self.window.FindAll(
+                uia.TreeScope_Descendants, self.where(uia.UIA_ClassNamePropertyId, "UiTimeCodeLabel")
+            )
+            for index in range(labels.Length):
+                label = labels.GetElement(index)
+                if "widgetEditTimelinePlayer" in label.CurrentAutomationId:
+                    hours, minutes, seconds, frames = (int(part) for part in re.split("[:;]", label.CurrentName))
+                    return None if hours or minutes or seconds else frames
+        except comtypes.COMError:
+            pass  # The window is being redrawn, such as while a project opens.
         return None
 
     def press(self, *path: str) -> None:
@@ -216,28 +222,43 @@ def edit(
         "UNTIL": "nil" if until is None else repr(float(until)),
         "REMOVE": "nil" if remove is None else repr(float(remove)),
     }
+    try:
+        return run_script(TEMPLATE.read_text(encoding="utf-8"), values)
+    except ValueError as error:
+        raise ValueError(str(error).format(seconds=f"{seconds:g}", track=track)) from error
+
+
+def run_script(script: str, values: dict[str, str], finish_seconds: float | None = None) -> str:
+    """Run a script in Resolve with these values filled in, and return the open project's name.
+
+    With finish_seconds, wait that long for the end alone. Such a script may open
+    another project, so it cannot always show that it started.
+    """
+    for name, value in values.items():
+        script = script.replace(f"--[[{name}]]", value)
     with one_at_a_time:
         resolve = Resolve()
-        script = TEMPLATE.read_text(encoding="utf-8")
-        for name, value in values.items():
-            script = script.replace(f"--[[{name}]]", value)
         SCRIPT.parent.mkdir(parents=True, exist_ok=True)
         SCRIPT.write_text(script, encoding="utf-8")
         try:
             # The script does not get going while the timeline is playing.
             resolve.press("Playback", "Stop")
             resolve.press("Workspace", "Scripts", SCRIPT.stem)
-            if not wait_for(resolve, {RUNNING}, 3):
+            if finish_seconds:
+                status = wait_for(resolve, {DONE, *REASONS}, finish_seconds)
+            elif not wait_for(resolve, {RUNNING}, 3):
                 raise ValueError("The edit script did not start, so nothing was changed. Is a timeline open?")
         finally:
             # Clicking the menu item by hand should not repeat the last edit.
             SCRIPT.write_text(IDLE, encoding="utf-8")
-        status = wait_for(resolve, {READY, DONE, *REASONS}, 5)
+        if not finish_seconds:
+            status = wait_for(resolve, {READY, DONE, *REASONS}, 5)
         if status == READY:
             resolve.press("Timeline", "Razor")
             status = wait_for(resolve, {DONE, *REASONS}, 5)
         wait_until_finished(resolve, status)
         if status != DONE:
-            reason = REASONS.get(status, "Resolve did not confirm the edit. Check the timeline before trying again")
-            raise ValueError(reason.format(seconds=f"{seconds:g}", track=track))
-        return resolve.window.CurrentName.removeprefix("DaVinci Resolve - ")
+            raise ValueError(
+                REASONS.get(status, "Resolve did not confirm the edit. Check the timeline before trying again")
+            )
+        return Resolve().window.CurrentName.removeprefix("DaVinci Resolve - ")

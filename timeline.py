@@ -12,6 +12,7 @@ from pathlib import Path
 import imageio_ffmpeg
 
 OUTPUT_FOLDER = Path(__file__).with_name("timelines")
+IMAGES = (".png", ".jpg", ".jpeg", ".tif", ".tiff", ".webp", ".bmp")
 
 # Phones rarely record at an exact rate, so each clip is given the nearest standard one.
 STANDARD_RATES = [
@@ -21,7 +22,10 @@ STANDARD_RATES = [
 
 
 def probe(path: str) -> dict:
-    """Read a media file's length and, if it has video, its size and frame rate."""
+    """Read a media file's length and, if it has video, its size and frame rate.
+
+    A still image has only a size.
+    """
     if not Path(path).is_file():
         raise ValueError(f"No such file: {path}")
     text = subprocess.run(
@@ -30,6 +34,11 @@ def probe(path: str) -> dict:
         capture_output=True,
     ).stderr.decode(errors="replace")
 
+    if path.lower().endswith(IMAGES):
+        size = re.search(r"Video: .*?, (\d+)x(\d+)", text)
+        if not size:
+            raise ValueError(f"Could not read {path}")
+        return {"size": (int(size[1]), int(size[2]))}
     length = re.search(r"Duration: (\d+):(\d+):(\d+\.\d+)", text)
     if not length:
         raise ValueError(f"Could not read {path}")
@@ -43,7 +52,10 @@ def probe(path: str) -> dict:
         if re.search(r"rotation of -?(90|270)\.", text):
             width, height = height, width
         info["size"] = (width, height)
-        info["rate"] = min(STANDARD_RATES, key=lambda rate: abs(rate - Fraction(video[3])))
+        # iPhones count in 600ths of a second, which only whole rates fit. Resolve goes by that too.
+        whole = " 600 tbn" in text
+        rates = [rate for rate in STANDARD_RATES if rate.denominator == 1 or not whole]
+        info["rate"] = min(rates, key=lambda rate: abs(rate - Fraction(video[3])))
     return info
 
 
@@ -129,6 +141,12 @@ def write_timeline(
                 audioRole="music",
             )
 
+    output = save(root, name)
+    return {"file": str(output), "clips": len(clip_paths), "frames": total, "fps": fps}
+
+
+def save(root: ET.Element, name: str) -> Path:
+    """Write the file under a name that is not taken yet."""
     OUTPUT_FOLDER.mkdir(exist_ok=True)
     stem = re.sub(r"[^\w\- ]+", "", name).strip() or "timeline"
     output = OUTPUT_FOLDER / f"{stem}.fcpxml"
@@ -139,4 +157,4 @@ def write_timeline(
     ET.indent(root)
     body = ET.tostring(root, encoding="unicode")
     output.write_text(f'<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE fcpxml>\n{body}\n', encoding="utf-8")
-    return {"file": str(output), "clips": len(clip_paths), "frames": total, "fps": fps}
+    return output

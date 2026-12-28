@@ -158,6 +158,9 @@ def check_refusals() -> None:
         17: "an empty space in that stretch",
         13: "all of the clip on video track 3",
         14: "sound does not start or end together",
+        18: "already has a timeline with that name",
+        19: "a project with that name already exists",
+        20: "could not import the edit",
     }
     assert words.keys() == live.REASONS.keys(), "a status code has no test"
     for status, expected in words.items():

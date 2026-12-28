@@ -10,6 +10,7 @@ that runs only on your computer.
 | `find_beats` | Lists the musical hits in an audio file |
 | `suggest_cuts` | Suggests cut points that land on those hits, for the whole song or a section |
 | `make_timeline` | Writes the approved cuts to a timeline file for Resolve |
+| `build_edit` | Builds a whole edit in Resolve as a new timeline, with no clicks |
 | `cut_timeline` | Cuts the timeline that is open in Resolve, with no clicks |
 | `delete_clip` | Deletes a clip from the open timeline, by time or by place, and closes the gap or leaves it |
 | `trim_clip` | Takes time off the start or end of a clip in the open timeline, and closes the gap or leaves it |
@@ -23,6 +24,21 @@ or "make the first clip end at 5 seconds". A trim can only make a clip shorter.
 
 A place is the first, second, last or middle clip, or a clip's number on the track. With
 an even number of clips, two share the middle, so nothing changes and it asks which one.
+
+## Building a whole edit
+
+`build_edit` takes a list of clips and titles and makes a new timeline from them, in the open project or a new one:
+
+- any part of each clip, on any track, with black where nothing is placed
+- slow motion, zooms and positions, and zooms or pans that move while the clip plays
+- titles as normal Text+ titles, in any installed font
+- video that shows only inside letters or a logo
+- a song underneath
+
+It never changes a timeline that already exists. `build.py` writes the edit as an `.fcpxml` file in `timelines/`,
+and a script in Resolve imports it, adds the titles and compares every clip's place with the request. A new project
+saves and closes the one that is open. Positions are pixels on screen, so Resolve's Inspector shows other numbers
+for clips of another shape than the frame. Colors, transitions and sound effects are not covered yet.
 
 ## How live edits work
 
@@ -89,6 +105,7 @@ only the question it just asked. "Cut at 5 and 10 and delete the middle one" rem
 - `server.py`: the MCP server. Each decorated function is one tool.
 - `beats.py`: the audio analysis, with no MCP code in it.
 - `timeline.py`: writes the timeline file, with no MCP code in it.
+- `build.py` and `resolve_scripts/build.lua`: build a whole edit in Resolve, with no MCP code in them.
 - `live.py` and `resolve_scripts/edit.lua`: make live edits, with no MCP code in them.
 - `local_edit.py`: lets a local model use the server's live edits.
 - `voice_app.py`: the window that listens and passes what it hears to `local_edit.py`.
@@ -96,6 +113,7 @@ only the question it just asked. "Cut at 5 and 10 and delete the middle one" rem
 - `local_prompt.txt`: the exact prompt the local model was trained on. Do not edit it without training again.
 - `spoken_times.py`: turns spoken times into seconds for the local model.
 - `test_server.py`: starts the server and calls the tools. Runs the other tests below first.
+- `test_build.py`: checks the files and refusals of `build.py`, without Resolve.
 - `test_live.py`: checks the live-edit code against a fake Resolve, never the real one.
 - `test_local_edit.py`: checks `local_edit.py` with the model's replies made up.
 - `test_voice_app.py`: checks `voice_app.py` without a microphone, Whisper or a window.

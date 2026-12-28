@@ -11,8 +11,10 @@ from typing import Any, Literal
 
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
+from pydantic import BaseModel, Field
 
 import beats
+import build
 import live
 import timeline
 
@@ -227,6 +229,92 @@ def trim_clip(
     except ValueError as error:
         raise ToolError(str(error)) from error
     return {"project": project, "trimmed": edge, "video_track": video_track, "gap_closed": close_gap}
+
+
+class Move(BaseModel):
+    """A zoom or pan that happens while the clip plays. Leave out what should not change."""
+
+    zoom: float | None = None
+    x: float | None = None
+    y: float | None = None
+    start_frame: int = Field(0, description="When the move starts, in frames from the clip's own start")
+    end_frame: int | None = Field(None, description="When it ends. Leave out for the end of the clip")
+
+
+class Clip(BaseModel):
+    """A video or still image on the timeline."""
+
+    path: str = Field(description="Full path of the file")
+    start_frame: int = Field(description="Where it starts on the timeline, in frames from 0")
+    frames: int = Field(description="How long it lasts on the timeline, in frames")
+    from_seconds: float = Field(0, description="Where in the file to start playing")
+    track: int = Field(1, description="1 is the bottom track. Higher ones cover it")
+    speed: float = Field(100, description="Percent. 50 is half-speed slow motion")
+    zoom: float = Field(1, description="1 fills the frame. 2 is twice as close")
+    whole_picture: bool = Field(False, description=(
+        "Zoom 1 then shows all of it, with bars if its shape differs from the frame. Use this for a logo"
+    ))
+    x: float = Field(0, description="Pixels to the right of the center")
+    y: float = Field(0, description="Pixels above the center")
+    move: Move | None = Field(None, description="Zoom or pan to here while it plays")
+    video_inside: bool = Field(False, description=(
+        "For an image with a clear background, such as a logo: the video on the track above shows only inside it"
+    ))
+
+
+class Title(BaseModel):
+    """Centered white text."""
+
+    text: str
+    start_frame: int
+    frames: int
+    track: int = Field(1, description="Must be free at that time")
+    font: str = Field("Arial", description="A font installed on this computer")
+    style: str = Field("Bold", description="The font's style, such as Regular or Bold")
+    size: float = Field(0.1, description=(
+        "0.1 suits a caption. A 5-letter word about fills a vertical video's width at 0.45"
+    ))
+    x: float = Field(0, description="Pixels to the right of the center")
+    y: float = Field(0, description="Pixels above the center")
+    video_inside: bool = Field(False, description="The video on the track above shows only inside the letters")
+
+
+@server.tool()
+def build_edit(
+    name: str,
+    clips: list[Clip],
+    titles: list[Title] | None = None,
+    audio_path: str | None = None,
+    audio_start_seconds: float = 0.0,
+    new_project: str | None = None,
+    fps: int = 30,
+    width: int = 1080,
+    height: int = 1920,
+) -> dict[str, Any]:
+    """Build a whole edit in DaVinci Resolve as a new timeline, and open it.
+
+    Use this to make an edit from clips: several tracks, any part of each clip,
+    slow motion, zooms and pans, titles, a logo, and black where nothing is
+    placed. The user does not need to click anything. It never changes a timeline
+    that already exists. To change a finished edit, use the other tools or build
+    it again under a new name. To cut on the beat, get frames from suggest_cuts,
+    with the same fps. The default size is vertical video.
+
+    For video that shows only inside letters or a logo, with black around it: put
+    the title or image on track 1 with video_inside, and the video on track 2 at
+    the same time. For lyrics word by word, use one title per word.
+
+    With new_project it saves and closes the open project, then makes a project
+    with that name. Only do that when the user asks for a new project. Otherwise
+    the timeline goes into the open project. Clips play without their own sound.
+    """
+    try:
+        return build.build(
+            name, [clip.model_dump() for clip in clips], [title.model_dump() for title in titles or []],
+            audio_path, audio_start_seconds, new_project, fps, (width, height),
+        )
+    except ValueError as error:
+        raise ToolError(str(error)) from error
 
 
 if __name__ == "__main__":

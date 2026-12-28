@@ -23,12 +23,12 @@ Edits on the open timeline, by voice:
 - Say what is on the timeline: clips, times and tracks, so "the third clip" works.
 - Move a clip, or swap two clips.
 - `preview_cuts`: a small, rough MP4 of the clips cut to the song.
-- The same titles, punch-ins and slow motion in `make_timeline`.
+- Color looks (LUTs) and transitions in `build_edit`.
 - Choose cuts by tempo and downbeats, not only by hit strength.
-- Start clips somewhere other than their first frame.
 
 ## Done
 
+- [x] Build a whole edit: tracks, slow motion, moving zooms, titles, video inside letters (`build_edit`).
 - [x] Trim the start or end of a clip (`trim_clip`).
 - [x] Delete the clip at a time, with a choice to close the gap or leave it (`delete_clip`).
 - [x] Live test in the real Resolve (`live_check.py`), using a throwaway project.

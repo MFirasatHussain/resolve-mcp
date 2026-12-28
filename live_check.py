@@ -22,6 +22,7 @@ from pathlib import Path
 import imageio_ffmpeg
 from mcp import Client, StdioServerParameters
 
+import build
 import live
 import local_edit
 import server
@@ -55,10 +56,11 @@ def wait(find, seconds: float, what: str):
     raise RuntimeError(f"Timed out waiting for {what}")
 
 
-def control(parent, id_ending: str):
+def control(parent, id_ending: str, inside: str = ""):
     items = parent.FindAll(uia.TreeScope_Descendants, api.CreateTrueCondition())
     for index in range(items.Length):
-        if items.GetElement(index).CurrentAutomationId.endswith(id_ending):
+        name = items.GetElement(index).CurrentAutomationId
+        if name.endswith(id_ending) and inside in name:
             return items.GetElement(index)
     return None
 
@@ -115,7 +117,8 @@ def open_test_project() -> bool:
 
 def timeline_name() -> str:
     main = window("UiMainWindowImp")
-    title = control(main, "cbboxTitle") if main else None
+    # With two viewers open, the source viewer has a title too.
+    title = control(main, "cbboxTitle", inside="widgetEditTimelinePlayer") if main else None
     return title.CurrentName if title else ""
 
 
@@ -456,7 +459,56 @@ def check_local_model() -> None:
     ]))
 
 
-CHECKS = [check_cut, check_delete, check_delete_by_place, check_delete_stretch, check_trim]
+def check_build() -> None:
+    """Build an edit with every feature in the open project, then in a new one."""
+    build_timeline()
+    video, name = str(MEDIA / "test clip 1.mp4"), f"built {time.monotonic_ns()}"
+    clips = [
+        {"path": video, "start_frame": 0, "frames": 20, "track": 2},
+        {"path": video, "start_frame": 30, "frames": 60, "from_seconds": 1, "speed": 50, "zoom": 1.5,
+         "move": {"zoom": 2, "x": 100}},
+    ]
+    titles = [
+        {"text": word, "start_frame": start, "frames": 10, "font": "Arial", "style": "Bold", "size": 0.3, "video_inside": True}
+        for word, start in (("ONE", 0), ("TWO", 10))
+    ]
+    expected = {"V1": "0-10 10-20 30-90", "V2": "0-20", "A1": "0-90"}
+
+    def details() -> str:
+        return run("""
+            local timeline, parts = project:GetCurrentTimeline(), {}
+            for track = 1, 2 do
+                for _, clip in ipairs(timeline:GetItemListInTrack("video", track)) do
+                    local comp = clip:GetFusionCompByIndex(1)
+                    local text = comp and comp:FindTool("Template").StyledText[0]
+                    local mode = clip:GetProperty("CompositeMode")
+                    local kind = mode == resolve.COMPOSITE_ALPHA and "shape" or mode == resolve.COMPOSITE_FOREGROUND and "inside"
+                    parts[#parts + 1] = (text or "clip") .. " " .. (kind or "normal") .. " "
+                        .. string.format("%.0f %.2f", clip:GetSpeed().Percentage, clip:GetProperty("ZoomX"))
+                end
+            end
+            report(table.concat(parts, ", "))
+        """)
+
+    found = "ONE shape 100 1.00, TWO shape 100 1.00, clip normal 50 4.74, clip inside 100 3.16"
+    require_test_project()
+    build.build(name, clips, titles, video, fps=FPS)
+    # This comes before layout(), which renames the timeline.
+    refused(lambda: build.build(name, clips, titles, video, fps=FPS), "already has a timeline with that name")
+    same(layout(), expected)
+    same(details(), found)
+
+    project = f"{PREFIX}build {time.strftime('%H%M%S')}"
+    require_test_project()
+    # At the same rate as other test projects, because the next check may reuse this one.
+    build.build(name, clips, titles, video, new_project=project, fps=FPS)
+    same(require_test_project().window.CurrentName.removeprefix(TITLE), project)
+    same(layout(), expected)
+    same(details(), found)
+    refused(lambda: build.build("other", clips, titles, new_project=project, fps=FPS), "a project with that name already exists")
+
+
+CHECKS = [check_cut, check_delete, check_delete_by_place, check_delete_stretch, check_trim, check_build]
 if "--local" in sys.argv:
     CHECKS = [check_local_model]
 
