@@ -24,11 +24,13 @@ Edits on the open timeline, by voice:
 - Move a clip, or swap two clips.
 - `preview_cuts`: a small, rough MP4 of the clips cut to the song.
 - Color looks (LUTs) and more transitions in `build_edit`.
-- Cut a person or object out of a photo, for overlays in `build_edit`.
+- Lighter copies of heavy 4K clips, made by `build_edit` itself. Ten of them at once crashed Resolve.
+- Cut a person or object out of a picture without tracing it, for overlays and comic art.
 - Choose cuts by tempo and downbeats, not only by hit strength.
 
 ## Done
 
+- [x] Comic-book art from a moment of a video, to flash over the shot (`make_comic_picture`).
 - [x] Tilt, crop, fades, black and white, and film grain in `build_edit`.
 - [x] Build a whole edit: tracks, slow motion, moving zooms, titles, video inside letters (`build_edit`).
 - [x] Trim the start or end of a clip (`trim_clip`).

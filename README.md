@@ -11,6 +11,7 @@ that runs only on your computer.
 | `suggest_cuts` | Suggests cut points that land on those hits, for the whole song or a section |
 | `make_timeline` | Writes the approved cuts to a timeline file for Resolve |
 | `build_edit` | Builds a whole edit in Resolve as a new timeline, with no clicks |
+| `make_comic_picture` | Turns a moment of a video, or a traced part of it, into comic-book art to flash over the shot |
 | `cut_timeline` | Cuts the timeline that is open in Resolve, with no clicks |
 | `delete_clip` | Deletes a clip from the open timeline, by time or by place, and closes the gap or leaves it |
 | `trim_clip` | Takes time off the start or end of a clip in the open timeline, and closes the gap or leaves it |
@@ -43,6 +44,11 @@ and a script in Resolve imports it, adds the titles and compares every clip's pl
 saves and closes the one that is open. Positions are pixels on screen, so Resolve's Inspector shows other numbers
 for clips of another shape than the frame. Color looks other than black and white, transitions other than fades,
 and sound effects are not covered yet.
+
+`make_comic_picture` makes art for those flashes. The picture keeps the video's shape, so with the same zoom and
+position it covers its shot exactly. People and things have to be traced by hand (or by Claude) as outlines.
+
+Many 4K phone clips in one edit can crash Resolve on a laptop. Use lighter copies of the parts you need.
 
 ## How live edits work
 
@@ -110,6 +116,7 @@ only the question it just asked. "Cut at 5 and 10 and delete the middle one" rem
 - `beats.py`: the audio analysis, with no MCP code in it.
 - `timeline.py`: writes the timeline file, with no MCP code in it.
 - `build.py` and `resolve_scripts/build.lua`: build a whole edit in Resolve, with no MCP code in them.
+- `comic.py`: draws the comic-book pictures, with no MCP code in it.
 - `live.py` and `resolve_scripts/edit.lua`: make live edits, with no MCP code in them.
 - `local_edit.py`: lets a local model use the server's live edits.
 - `voice_app.py`: the window that listens and passes what it hears to `local_edit.py`.
@@ -118,6 +125,7 @@ only the question it just asked. "Cut at 5 and 10 and delete the middle one" rem
 - `spoken_times.py`: turns spoken times into seconds for the local model.
 - `test_server.py`: starts the server and calls the tools. Runs the other tests below first.
 - `test_build.py`: checks the files and refusals of `build.py`, without Resolve.
+- `test_comic.py`: checks the pictures and refusals of `comic.py`.
 - `test_live.py`: checks the live-edit code against a fake Resolve, never the real one.
 - `test_local_edit.py`: checks `local_edit.py` with the model's replies made up.
 - `test_voice_app.py`: checks `voice_app.py` without a microphone, Whisper or a window.

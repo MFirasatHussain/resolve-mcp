@@ -16,6 +16,7 @@ import numpy as np
 from mcp import Client, StdioServerParameters
 
 import test_build
+import test_comic
 import test_live
 import test_local_edit
 import test_voice_app
@@ -85,7 +86,8 @@ async def main() -> None:
         async with Client(params, read_timeout_seconds=30) as client:
             names = {tool.name for tool in (await client.list_tools()).tools}
             assert names == {
-                "find_beats", "suggest_cuts", "make_timeline", "build_edit", "cut_timeline", "delete_clip", "trim_clip",
+                "find_beats", "suggest_cuts", "make_timeline", "build_edit", "make_comic_picture",
+                "cut_timeline", "delete_clip", "trim_clip",
             }, names
 
             result = await client.call_tool("find_beats", {"audio_path": str(track)})
@@ -129,10 +131,19 @@ async def main() -> None:
             missing = {"path": "missing.mov", "start_frame": 0, "frames": 30}
             result = await client.call_tool("build_edit", {"name": "test", "clips": [missing]})
             assert result.is_error and "No such file" in result.content[0].text, result.content
+
+            clip, art = Path(folder) / "comic.mp4", Path(folder) / "comic.png"
+            write_clip(clip, 1)
+            request = {"path": str(clip), "output_path": str(art), "outlines": [[[10, 10], [90, 10], [50, 90]]]}
+            result = await client.call_tool("make_comic_picture", request)
+            assert not result.is_error and art.exists(), result.content
+            result = await client.call_tool("make_comic_picture", request)
+            assert result.is_error and "already a file" in result.content[0].text, result.content
     print("All checks passed. Hits found at:", hits)
 
 
 test_build.check_all()
+test_comic.check_all()
 test_live.check_all()
 test_local_edit.check_all()
 test_voice_app.check_all()

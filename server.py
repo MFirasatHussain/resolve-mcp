@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field
 
 import beats
 import build
+import comic
 import live
 import timeline
 
@@ -335,6 +336,34 @@ def build_edit(
             name, [clip.model_dump() for clip in clips], [title.model_dump() for title in titles or []],
             audio_path, audio_start_seconds, new_project, fps, (width, height),
         )
+    except ValueError as error:
+        raise ToolError(str(error)) from error
+
+
+@server.tool()
+def make_comic_picture(
+    path: str,
+    output_path: str,
+    seconds: float = 0,
+    outlines: list[list[tuple[float, float]]] | None = None,
+    colors: list[str] | None = None,
+) -> str:
+    """Turn one moment of a video, or an image, into a comic-book picture, saved as a PNG.
+
+    It draws ink lines, flat shades and printed dots. Use it to flash comic art over
+    a shot in build_edit: put the picture on a higher track for 1 to 4 frames, with
+    the same zoom and position the shot has at that moment, and it covers the shot
+    exactly. Take seconds from the same moment of the clip that is on screen then.
+
+    To turn only a person or thing into art, trace it: outlines is a list of shapes,
+    each a list of [x, y] points in percent from the picture's top left. Everything
+    outside is clear. It does not find people or things by itself, so look at the
+    frame before tracing. Colors, such as ["#120308", "#C4122F", "#FFE08A"], replace
+    the real ones, from shadows to highlights. Leave them out to keep the real colors,
+    made stronger. It never replaces a file that already exists.
+    """
+    try:
+        return comic.make(path, output_path, seconds, outlines, colors)
     except ValueError as error:
         raise ToolError(str(error)) from error
 

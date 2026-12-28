@@ -3,6 +3,17 @@
 Newest first. Each run adds: what changed, why it was chosen, how it was tested, what
 is not proven, and anything to try by hand.
 
+## 2026-12-27: Comic-book art (`make_comic_picture`)
+
+- **Changed:** a new tool turns a moment of a video, or a traced part of it, into comic art with ink lines and printed dots.
+- **Why:** Firasat has no comic art for the reel remake, so it is made from their own clips.
+- **Tested in the real Resolve:** the whole reel was built with one `build_edit` call (43 clips, 2 titles, 463 frames) and
+  rendered. Frames from every shot were looked at, and the art covers its shot. Firasat has not reviewed it yet.
+- **Good to know:** the first render crashed Resolve, with its hardware video decoder failing on ten 4K phone clips.
+  DNxHR copies of only the needed parts, at a steady 30 fps, fixed that and an "edit not as expected" refusal.
+  FFmpeg takes the first frame at or after a time, so ask for a time just before the frame you want.
+- **Not proven:** anything that finds a person by itself. Outlines were traced by eye, and moved to follow the camera.
+
 ## 2026-12-27: Tilt, crop, fades, black and white, grain
 
 - **Changed:** clips in `build_edit` take `rotate`, `crop`, `fade_in`, `fade_out`, `black_and_white` and `grain`. Titles fade too.
