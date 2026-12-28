@@ -3,6 +3,27 @@
 Newest first. Each run adds: what changed, why it was chosen, how it was tested, what
 is not proven, and anything to try by hand.
 
+## 2026-12-27: Trim a clip by voice
+
+- **Changed:** new tool `trim_clip`. It takes time off the start or end of a clip, with its sound, in the open
+  timeline. It closes the gap, or leaves it if asked.
+- **You can say:** "take 2 seconds off the end of the clip at 7 seconds", "trim the first second of the clip at 13
+  seconds but leave the gap", or "make the first clip end at 5 seconds".
+- **Why:** first item under Next.
+- **Tested in the real Resolve:** both edges, an amount and an exact time, closed and open gaps, sound staying with
+  its picture, an overlay and music on other tracks staying whole, and undo. Exported frames showed the clip
+  starting 2 seconds in after a 2-second trim.
+- **Refused on purpose:** trims that would take the whole clip or nothing, a locked track, and a clip whose sound
+  starts or ends at a different time than its picture on that edge. Making a clip longer is not supported.
+- **Good to know:** undo takes two Ctrl+Z, plus two for each other track. The window that works without Claude
+  (`voice_app.py`) cannot trim yet, because its small model needs new training for each tool.
+- **Found on the way:** an exploring script here most likely shared the test project with a check from another
+  worktree: a timeline appeared that it had not made, and its second trim landed there. That trim was in the test
+  project only, but it may have made the other check fail. Edits wait for each other only within one server.
+- **For merging:** `feature/clip-positions` has uncommitted work in the same files. Status numbers 11 and 12 are
+  used there, so trims use 13 and 14. Both add a value to `live.edit`, so expect small conflicts.
+- **Not proven:** clips with transitions, titles, speed changes, and running while Windows is locked.
+
 ## 2026-12-27: A window for editing by voice
 
 - **Changed:** new `voice_app.py`: press, speak, press again. sounddevice records, Whisper `base.en` writes the text,

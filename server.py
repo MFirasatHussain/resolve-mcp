@@ -7,7 +7,7 @@ Do not print() in here. The server talks to Claude over standard output, and
 a stray print would corrupt the conversation.
 """
 
-from typing import Any
+from typing import Any, Literal
 
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
@@ -172,6 +172,44 @@ def delete_clip(seconds: float, video_track: int = 1, close_gap: bool = True) ->
     except ValueError as error:
         raise ToolError(str(error)) from error
     return {"project": project, "deleted_clip_at_seconds": seconds, "video_track": video_track, "gap_closed": close_gap}
+
+
+@server.tool()
+def trim_clip(
+    seconds: float,
+    edge: Literal["start", "end"],
+    remove_seconds: float | None = None,
+    video_track: int = 1,
+    close_gap: bool = True,
+) -> dict[str, Any]:
+    """Shorten a clip in the timeline that is open in DaVinci Resolve right now.
+
+    Use this when the user asks to trim, shorten or tighten a clip. seconds is
+    counted from the start of the timeline. There are two ways to use it:
+    - "take 2 seconds off the end of the clip at 7 seconds": seconds is any
+      moment inside the clip (7), edge is "end" and remove_seconds is 2.
+    - "make that clip end at 9 seconds": leave remove_seconds out. seconds is
+      where the clip should now start or end (9), and must be inside the clip.
+
+    Its linked sound is trimmed too, and the source file is kept. It cannot make
+    a clip longer.
+
+    With close_gap, later clips on that track and its sound's track move earlier
+    to fill the hole, so trimming a start leaves the clip where it began. Set it
+    to false when the user wants an empty space, wants later clips to stay in
+    time with the music, or is trimming an overlay on track 2 or higher. Other
+    tracks, such as music, never move.
+
+    The user does not need to click anything. To undo it in Resolve, press Ctrl+Z
+    twice, plus twice for each other track, because those are locked during the
+    edit. When trimming several clips, do the latest first, because
+    times after a trim change when the gap closes.
+    """
+    try:
+        project = live.trim(seconds, edge, remove_seconds, video_track, close_gap)
+    except ValueError as error:
+        raise ToolError(str(error)) from error
+    return {"project": project, "trimmed": edge, "video_track": video_track, "gap_closed": close_gap}
 
 
 if __name__ == "__main__":

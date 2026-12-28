@@ -40,6 +40,7 @@ Resolve, or 30 if a test project is already open. Exit code 3 means the user has
   A new script file only shows in the menu after a restart, so reuse the existing one.
   A script started while another is still running is ignored. Resolve's API closes gaps on every
   unlocked track, so lock the others first. Each lock is an undo step (see Edit > History).
+  Two live checks at once, such as from another worktree, edit each other's timeline. Run one at a time.
   Generated video needs `-pix_fmt yuv420p`, or Resolve imports only its sound.
 
 ## Safety

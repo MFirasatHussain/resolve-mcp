@@ -10,7 +10,6 @@ ask for by voice and see happen. Tests come with a feature, never as an item of 
 
 Edits on the open timeline, by voice:
 
-- [ ] Trim the start or end of a clip.
 - [ ] Cut the open timeline to the beat: put the approved cuts from `suggest_cuts` into it in one go.
 - [ ] Punch in on a clip (zoom), and set it back.
 - [ ] Add a title at a time, then word by word on the beat.
@@ -30,6 +29,7 @@ Edits on the open timeline, by voice:
 
 ## Done
 
+- [x] Trim the start or end of a clip (`trim_clip`).
 - [x] Delete the clip at a time, with a choice to close the gap or leave it (`delete_clip`).
 - [x] Live test in the real Resolve (`live_check.py`), using a throwaway project.
 - [x] Tests for the live-cut code using a fake Resolve window.
