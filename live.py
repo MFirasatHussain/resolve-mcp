@@ -34,7 +34,12 @@ REASONS = {
     9: "Resolve did not make the edit as expected. Check the timeline before trying again",
     10: "Nothing was changed: sound on that clip's track runs past its picture, so closing the gap would "
         "cut into other clips. It can still be deleted if the gap is left open",
+    11: "Nothing was changed: video track {track} has too few clips for that",
+    12: "Nothing was changed: video track {track} has an even number of clips, so two share the middle. "
+        "Should it be the earlier or the later one?",
 }
+
+MIDDLES = ("middle", "earlier middle", "later middle")
 
 comtypes.client.GetModule("UIAutomationCore.dll")
 from comtypes.gen import UIAutomationClient as uia  # noqa: E402
@@ -153,20 +158,28 @@ def cut(seconds: float, track: int = 1) -> str:
     return edit("cut", seconds, track)
 
 
-def delete(seconds: float, track: int = 1, close_gap: bool = True) -> str:
-    """Delete the clip at this time, with its sound, and return the project's name."""
-    if seconds < 0:
-        raise ValueError("The time must be inside the timeline, which starts at 0")
-    return edit("delete", seconds, track, close_gap)
+def delete(
+    seconds: float | None = None, track: int = 1, close_gap: bool = True, clip: int | str | None = None
+) -> str:
+    """Delete the clip at this time or place, with its sound, and return the project's name."""
+    if (seconds is None) == (clip is None):
+        raise ValueError("Give either a time or the place of the clip, not both")
+    if clip is None:
+        if seconds < 0:
+            raise ValueError("The time must be inside the timeline, which starts at 0")
+    elif clip not in MIDDLES and (type(clip) is not int or clip == 0):
+        raise ValueError("The clip must be a number, such as 1 for the first or -1 for the last, or \"middle\"")
+    return edit("delete", seconds or 0, track, close_gap, clip)
 
 
-def edit(action: str, seconds: float, track: int, close_gap: bool = False) -> str:
+def edit(action: str, seconds: float, track: int, close_gap: bool = False, clip: int | str | None = None) -> str:
     """Run one edit in Resolve and return the name of its project."""
     if track < 1:
         raise ValueError("Video tracks are numbered from 1")
     values = {
         "ACTION": f'"{action}"', "SECONDS": repr(float(seconds)), "TRACK": str(int(track)),
         "CLOSE_GAP": "true" if close_gap else "false",
+        "CLIP": "nil" if clip is None else f'"{clip}"' if clip in MIDDLES else str(clip),
     }
     with one_at_a_time:
         resolve = Resolve()

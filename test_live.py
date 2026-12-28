@@ -88,6 +88,18 @@ def check_delete() -> None:
         assert run_edit(fake, lambda: live.delete(0, 2, close_gap)) == ("My Project", None)
         assert fake.pressed == [STOP, MENU_SCRIPT], "a delete must not press Razor"
         assert f'CLOSE_GAP = "delete", 0.0, 2, {word}\n' in fake.script_when_run
+    for clip, written in [(3, "3"), (-1, "-1"), ("later middle", '"later middle"'), (None, "nil")]:
+        fake = FakeResolve([None, live.RUNNING, live.DONE], [])
+        run_edit(fake, lambda: live.delete(0 if clip is None else None, clip=clip))
+        assert f"local CLIP = {written}\n" in fake.script_when_run
+    for more in ({}, {"seconds": 1, "clip": 1}, {"clip": 0}, {"clip": "os.exit()"}, {"clip": True}):
+        with patch.object(live, "Resolve", side_effect=AssertionError("reached Resolve")):
+            try:
+                live.delete(**more)
+            except ValueError:
+                pass
+            else:
+                raise AssertionError(f"Expected a refusal: {more}")
     for seconds, track, reason in [(-1, 1, "inside the timeline"), (1, 0, "numbered from 1")]:
         with patch.object(live, "Resolve", side_effect=AssertionError("reached Resolve")):
             try:
@@ -114,6 +126,8 @@ def check_refusals() -> None:
         8: "drop-frame",
         9: "did not make the edit",
         10: "if the gap is left open",
+        11: "video track 3 has too few clips",
+        12: "the earlier or the later one",
     }
     assert words.keys() == live.REASONS.keys(), "a status code has no test"
     for status, expected in words.items():
@@ -164,10 +178,13 @@ def check_reading_the_label() -> None:
 def check_numbers_match_lua() -> None:
     lua = live.TEMPLATE.read_text(encoding="utf-8")
     names, numbers = re.search(r"local (RUNNING, .*?) = ([\d, ]+)", lua).groups()
+    more_names, more_numbers = re.search(r"local (TOO_FEW, .*?) = ([\d, ]+)", lua).groups()
+    names, numbers = f"{names}, {more_names}", f"{numbers.strip()}, {more_numbers.strip()}"
     codes = dict(zip(names.split(", "), map(int, numbers.split(", ")), strict=True))
     assert codes == {
         "RUNNING": live.RUNNING, "READY": live.READY, "DONE": live.DONE,
         "NO_CLIP": 5, "ALREADY_CUT": 6, "LOCKED": 7, "DROP_FRAME": 8, "FAILED": 9, "OVERLAP": 10,
+        "TOO_FEW": 11, "TWO_MIDDLES": 12,
     }, codes
 
 

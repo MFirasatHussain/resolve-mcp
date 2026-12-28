@@ -32,7 +32,7 @@ WHISPER = os.environ.get("VOICE_DAVINCI_WHISPER", "base.en")
 RATE = 16000  # samples a second, what Whisper needs
 LONGEST_SECONDS = 30
 # Whisper writes what this looks like, so it helps with editing words and digits.
-HINT = "Cut at 5 and 12 seconds. Delete the clip at 8 seconds and leave the gap. Split track 2 at 1:15."
+HINT = "Cut at 5 and 12 seconds. Delete the clip at 8 seconds and leave the gap. Split track 2 at 1:15. Delete the middle clip."
 IDLE, RECORDING, WORKING = "idle", "recording", "working"
 
 
@@ -114,12 +114,13 @@ class Editor(threading.Thread):
                 self.show("ready", "Ready")
             except ValueError as error:
                 self.show("problem", str(error))
+            talk = local_edit.Talk()
             while True:
                 sound = await asyncio.to_thread(self.recordings.get)
                 try:
                     heard = await asyncio.to_thread(speech_to_text, whisper, sound)
                     self.show("heard", heard)
-                    self.show("result", "\n".join(await local_edit.run_request(client, heard)))
+                    self.show("result", "\n".join(await local_edit.run_request(client, heard, talk)))
                 except ValueError as error:
                     self.show("problem", str(error))
 
@@ -129,7 +130,9 @@ def result_lines(text: str) -> list[tuple[str, str, str]]:
     lines = []
     for line in text.splitlines():
         start, _, rest = line.partition(": ")
-        if start in ("Done", "Failed") and rest:
+        if start == "Question" and rest:
+            lines.append(("?", look.ASK, rest))
+        elif start in ("Done", "Failed") and rest:
             mark, shade = ("\u2713", look.GOOD) if start == "Done" else ("\u2715", look.BAD)
             lines.append((mark, shade, rest[0].upper() + rest[1:]))
         else:

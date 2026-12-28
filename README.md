@@ -11,13 +11,16 @@ that runs only on your computer.
 | `suggest_cuts` | Suggests cut points that land on those hits, for the whole song or a section |
 | `make_timeline` | Writes the approved cuts to a timeline file for Resolve |
 | `cut_timeline` | Cuts the timeline that is open in Resolve, with no clicks |
-| `delete_clip` | Deletes the clip at a time from the open timeline, and closes the gap or leaves it |
+| `delete_clip` | Deletes a clip from the open timeline, by time or by place, and closes the gap or leaves it |
 
 The first two only read the audio file. `make_timeline` saves an `.fcpxml` file in
 `timelines/`. Import it in Resolve with File > Import > Timeline.
 
-Say, for example, "cut at 10 seconds", "delete the clip at 7 seconds", or "remove the
-clip at 7 seconds but leave the gap".
+Say, for example, "cut at 10 seconds", "delete the clip at 7 seconds", "remove the
+clip at 7 seconds but leave the gap", or "delete the middle clip".
+
+A place is the first, second, last or middle clip, or a clip's number on the track. With
+an even number of clips, two share the middle, so nothing changes and it asks which one.
 
 ## How live edits work
 
@@ -61,7 +64,7 @@ For another size, download that and set `VOICE_DAVINCI_WHISPER`.
 
 With no request it asks for one after another. Both need [Ollama](https://ollama.com) with
 [our model](https://huggingface.co/FirWeights/voice-davinci-functiongemma-270m): Google's FunctionGemma 270M,
-trained on cut and delete requests. Get it once, about 300 MB:
+trained on cut and delete requests and on asking when something is unclear. Get it once, about 300 MB:
 
 ```powershell
 .venv\Scripts\hf download FirWeights/voice-davinci-functiongemma-270m Modelfile voice-davinci-functiongemma-270m-Q8_0.gguf --local-dir model
@@ -69,8 +72,12 @@ ollama create voice-davinci-gemma -f model/Modelfile
 ```
 
 To use another model, set `RESOLVE_LOCAL_MODEL`. The model only picks from `cut_timeline` and `delete_clip`, and a new
-tool needs new training. Code then refuses undo, edits without a time, repeated edits and more than
-10 at once. Each request stands alone: it does not remember the last.
+tool needs new training. Code does the sums ("two seconds after 10", "every 5 seconds until 20"). It refuses
+undo, repeated edits, more than 10 at once, and any time or place that was not in the request.
+
+When a request is unclear it asks about that part, such as "Which clip is the blurry one?". Answer with just
+"the second one" and it finishes the edit, or say "never mind". It cannot see the picture, and it remembers
+only the question it just asked. "Cut at 5 and 10 and delete the middle one" means the piece between the cuts.
 
 ## Files
 

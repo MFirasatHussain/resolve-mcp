@@ -296,6 +296,34 @@ def check_delete() -> None:
     same(layout(), {"V1": "0-144 144-288", "A1x": "20-164", **others})
 
 
+def check_delete_by_place() -> None:
+    build_timeline()
+    add_overlay_and_music()
+    others = {"V2": "250-350", "A2": "100-240"}
+
+    def now(track: str) -> None:
+        same(layout(), {"V1": track, "A1": track, **others})
+        require_test_project()
+
+    require_test_project()
+    live.cut(2)
+    now("0-48 48-144 144-288 288-432")
+    refused(lambda: live.delete(clip="middle"), "earlier or the later")  # Two of the four share the middle.
+    refused(lambda: live.delete(clip=5), "too few clips")
+    refused(lambda: live.delete(clip=-5), "too few clips")
+    now("0-48 48-144 144-288 288-432")
+    server.delete_clip(clip="later middle")
+    now("0-48 48-144 144-288")
+    server.delete_clip(clip="middle", close_gap=False)
+    now("0-48 144-288")
+    live.delete(clip=-1)
+    now("0-48")
+    refused(lambda: live.delete(clip="middle"), "too few clips")
+    live.cut(1)
+    live.delete(clip=1)
+    now("0-24")
+
+
 def check_local_model() -> None:
     """Plain requests, through the small model and the MCP server, to the timeline. Needs Ollama."""
     build_timeline()
@@ -305,18 +333,27 @@ def check_local_model() -> None:
     async def requests() -> None:
         server_file = StdioServerParameters(command=sys.executable, args=[str(local_edit.SERVER)])
         async with Client(server_file) as client:
+            talk = local_edit.Talk()
             for request, main_track in [
                 ("cut at 2 and 4 seconds", "0-48 48-96 96-144 144-288 288-432"),
                 ("um can you split it at ten seconds please", "0-48 48-96 96-144 144-240 240-288 288-432"),
                 ("remove the clip at 3 seconds but leave the gap", "0-48 96-144 144-240 240-288 288-432"),
                 ("delete the clips at 5 and 11 seconds", "0-48 96-192 192-336"),
-                ("delete the last clip", "0-48 96-192 192-336"),
                 ("undo that", "0-48 96-192 192-336"),
+                ("get rid of the blurry one", "0-48 96-192 192-336"),  # Asks which one that is.
+                ("the last one", "0-48 96-192"),
+                ("Cut the clip at 5th and the 7th second and then delete the one that's in the middle.",
+                 "0-48 96-120 120-144"),
+                ("delete the middle clip and leave the gap", "0-48 120-144"),
+                ("cut at 1 second", "0-24 24-48 120-144"),
+                ("cut half a second after 5 seconds", "0-24 24-48 120-132 132-144"),
+                ("delete the middle one, don't close the gap", "0-24 24-48 120-132 132-144"),  # Asks which of two.
+                ("the later one", "0-24 24-48 132-144"),
             ]:
                 require_test_project()
                 started = time.monotonic()
                 try:
-                    shown = await local_edit.run_request(client, request)
+                    shown = await local_edit.run_request(client, request, talk)
                 except ValueError as error:
                     shown = [str(error)]
                 print(f"  {request!r}, {time.monotonic() - started:.1f} s: {'; '.join(shown)}", flush=True)
@@ -325,7 +362,7 @@ def check_local_model() -> None:
     asyncio.run(requests())
 
 
-CHECKS = [check_cut, check_delete]
+CHECKS = [check_cut, check_delete, check_delete_by_place]
 if "--local" in sys.argv:
     CHECKS = [check_local_model]
 

@@ -5,8 +5,12 @@
 -- Menu scripts cannot send text back. So each step is shown as a very short
 -- In/Out range, whose length in frames live.py reads above the timeline. The
 -- numbers match those in live.py. The user's own range is put back at the end.
+-- CLIP picks a clip by its place instead of a time: 1 is the first, -1 the last, or
+-- "middle", "earlier middle" or "later middle". It is nil when SECONDS is used.
 local ACTION, SECONDS, TRACK, CLOSE_GAP = --[[ACTION]], --[[SECONDS]], --[[TRACK]], --[[CLOSE_GAP]]
+local CLIP = --[[CLIP]]
 local RUNNING, READY, DONE, NO_CLIP, ALREADY_CUT, LOCKED, DROP_FRAME, FAILED, OVERLAP = 2, 3, 4, 5, 6, 7, 8, 9, 10
+local TOO_FEW, TWO_MIDDLES = 11, 12
 
 local project = resolve:GetProjectManager():GetCurrentProject()
 local timeline = project and project:GetCurrentTimeline()
@@ -26,6 +30,21 @@ local function starts_at(frame)
         if clip:GetStart() == frame then return true end
     end
     return false
+end
+
+-- The clip that CLIP names, or nil and the reason there is none.
+local function clip_by_place()
+    local clips = timeline:GetItemListInTrack("video", TRACK) or {}
+    table.sort(clips, function(a, b) return a:GetStart() < b:GetStart() end)
+    local place = CLIP
+    if type(CLIP) == "string" then
+        if #clips < 2 then return nil, TOO_FEW end
+        if CLIP == "middle" and #clips % 2 == 0 then return nil, TWO_MIDDLES end
+        place = CLIP == "later middle" and math.floor(#clips / 2) + 1 or math.ceil(#clips / 2)
+    elseif CLIP < 0 then
+        place = #clips + 1 + CLIP
+    end
+    return clips[place], TOO_FEW
 end
 
 -- Lock all but this clip's track and its linked sound's, so the edit leaves the
@@ -110,6 +129,12 @@ local function edit()
     local cut = timeline:GetStartFrame() + offset
 
     if timeline:GetIsTrackLocked("video", TRACK) then return LOCKED end
+    if CLIP then
+        local clip, problem = clip_by_place()
+        if not clip then return problem end
+        local tracks = lock_others(clip)
+        return tracks and delete_clip(clip, tracks) or LOCKED
+    end
     if ACTION == "cut" and starts_at(cut) then return ALREADY_CUT end
     local clip
     for _, item in ipairs(timeline:GetItemListInTrack("video", TRACK) or {}) do

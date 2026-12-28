@@ -8,7 +8,7 @@ from functools import lru_cache
 import numpy as np
 
 WINDOW, CLIP, LINE = "#0f1115", "#181b21", "#2a2e37"
-TEXT, QUIET, GOOD, BAD, ACCENT = "#f4f2ee", "#8b909c", "#7fd1a0", "#ff8f87", "#ff6b4a"
+TEXT, QUIET, GOOD, BAD, ASK, ACCENT = "#f4f2ee", "#8b909c", "#7fd1a0", "#ff8f87", "#f2c14e", "#ff6b4a"
 
 
 def color(name: str) -> np.ndarray:

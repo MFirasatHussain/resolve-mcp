@@ -7,7 +7,7 @@ Do not print() in here. The server talks to Claude over standard output, and
 a stray print would corrupt the conversation.
 """
 
-from typing import Any
+from typing import Any, Literal
 
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
@@ -149,13 +149,22 @@ def cut_timeline(seconds: float, video_track: int = 1) -> dict[str, Any]:
 
 
 @server.tool()
-def delete_clip(seconds: float, video_track: int = 1, close_gap: bool = True) -> dict[str, Any]:
+def delete_clip(
+    seconds: float | None = None,
+    video_track: int = 1,
+    close_gap: bool = True,
+    clip: int | Literal["middle", "earlier middle", "later middle"] | None = None,
+) -> dict[str, Any]:
     """Delete a clip from the timeline that is open in DaVinci Resolve right now.
 
-    Use this when the user asks to delete or remove the clip at a time. seconds
-    is any moment inside that clip, counted from the start of the timeline, so
-    "1 minute 5 seconds" is 65. Its linked sound goes too, and the source file
-    is kept.
+    Use this when the user asks to delete or remove a clip. Say which one with
+    either seconds or clip, not both. seconds is any moment inside that clip,
+    counted from the start of the timeline, so "1 minute 5 seconds" is 65. clip
+    is its place on the track: 1 is the first, 2 the second, -1 the last, -2 the
+    one before it, or "middle". With an even number of clips there are two in the
+    middle: this then changes nothing and says so. Ask the user which one they
+    mean, and use "earlier middle" or "later middle". Its linked sound goes too,
+    and the source file is kept.
 
     With close_gap, later clips on that track and its sound's track move earlier
     to fill the hole. Set it to false when the user wants an empty space there,
@@ -164,14 +173,15 @@ def delete_clip(seconds: float, video_track: int = 1, close_gap: bool = True) ->
 
     The user does not need to click anything. To undo it in Resolve, press Ctrl+Z
     once. If the gap was closed, add two presses for each other track, because
-    those are locked during the edit and that adds steps. Times after the clip change when the gap closes, so delete the
-    latest clip first when removing several.
+    those are locked during the edit and that adds steps. Times and places after the clip change once it is gone, so
+    delete the latest clip first when removing several.
     """
     try:
-        project = live.delete(seconds, video_track, close_gap)
+        project = live.delete(seconds, video_track, close_gap, clip)
     except ValueError as error:
         raise ToolError(str(error)) from error
-    return {"project": project, "deleted_clip_at_seconds": seconds, "video_track": video_track, "gap_closed": close_gap}
+    place = {"deleted_clip_at_seconds": seconds} if clip is None else {"deleted_clip": clip}
+    return {"project": project, **place, "video_track": video_track, "gap_closed": close_gap}
 
 
 if __name__ == "__main__":
