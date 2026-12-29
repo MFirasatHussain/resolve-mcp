@@ -1,4 +1,4 @@
--- Makes one edit in the open timeline: ACTION is "cut", "delete", "trim start" or
+-- Makes one edit in the open timeline: ACTION is "cut", "cuts", "delete", "trim start" or
 -- "trim end". live.py fills in the values below and runs this from Workspace > Scripts.
 -- For a cut or a trim it then presses Timeline > Razor when told to.
 --
@@ -17,6 +17,10 @@ local NOT_AT_CUTS, REVERSED, HOLE_INSIDE = 15, 16, 17
 -- How much to trim off. With nil, SECONDS is where the clip should start or end.
 local REMOVE = --[[REMOVE]]
 local BAD_TRIM, UNEVEN = 13, 14
+-- For "cuts": every time to cut at, in order. The script asks for Razor once per cut, showing
+-- READY and READY_AGAIN in turn, so live.py can tell a new request from the last one.
+local TIMES = --[[TIMES]]
+local READY_AGAIN, SHARED_TRACK = 21, 22
 
 local project = resolve:GetProjectManager():GetCurrentProject()
 local timeline = project and project:GetCurrentTimeline()
@@ -162,6 +166,72 @@ local function cut_everywhere(frame, tracks)
     return true
 end
 
+-- Put the playhead this many frames into the timeline. Returns its timecode, or nil.
+local function move_playhead(offset, fps)
+    local h, m, s, f = timeline:GetStartTimecode():match("(%d+):(%d+):(%d+):(%d+)")
+    local frames = ((h * 60 + m) * 60 + s) * fps + f + offset
+    local seconds = math.floor(frames / fps)
+    local timecode = string.format("%02d:%02d:%02d:%02d", math.floor(seconds / 3600),
+        math.floor(seconds / 60) % 60, seconds % 60, frames % fps)
+    timeline:SetCurrentTimecode(timecode)
+    return timeline:GetCurrentTimecode() == timecode and timecode or nil
+end
+
+-- Razor cuts every unlocked track. That is wrong for a track that is unlocked only for
+-- the sound of another clip, but has something playing at this cut.
+local function only_cuts(clip, cut, tracks)
+    local own = {["video" .. TRACK] = true}
+    for _, linked in ipairs(clip:GetLinkedItems() or {}) do
+        local place = linked:GetTrackTypeAndIndex()
+        own[place[1] .. place[2]] = true
+    end
+    for name, track in pairs(tracks) do
+        if not own[name] then
+            for _, item in ipairs(timeline:GetItemListInTrack(track[1], track[2]) or {}) do
+                if item:GetStart() < cut and cut < item:GetEnd() then return false end
+            end
+        end
+    end
+    return true
+end
+
+-- Cut at every one of TIMES. Checks them all before the first cut.
+local function cut_all(fps)
+    -- Music plays in real seconds, and 29.97 frames per second is not quite 30.
+    local rate, zero = tonumber(timeline:GetSettings().timelineFrameRate), timeline:GetStartFrame()
+    local cuts, clips, seen = {}, {}, {}
+    for _, time in ipairs(TIMES) do
+        local frame = zero + math.floor(time * rate + 0.5)
+        local clip
+        for _, item in ipairs(timeline:GetItemListInTrack("video", TRACK) or {}) do
+            if item:GetStart() <= frame and frame < item:GetEnd() then clip = item end
+        end
+        if not clip then return NO_CLIP end
+        if clip:GetStart() ~= frame and not seen[frame] then
+            seen[frame] = true
+            cuts[#cuts + 1], clips[#clips + 1] = frame, clip
+        end
+    end
+    if #cuts == 0 then return ALREADY_CUT end
+    local tracks = lock_others(clips)
+    if not tracks then return LOCKED end
+    for index, frame in ipairs(cuts) do
+        if not only_cuts(clips[index], frame, tracks) then return SHARED_TRACK end
+    end
+    for index, frame in ipairs(cuts) do
+        local timecode = move_playhead(frame - zero, fps)
+        if not timecode then return FAILED end
+        show(index % 2 == 1 and READY or READY_AGAIN)
+        for _ = 1, 60 do
+            if starts_at(frame) then break end
+            if timeline:GetCurrentTimecode() ~= timecode then timeline:SetCurrentTimecode(timecode) end
+            bmd.wait(0.05)
+        end
+        if not starts_at(frame) then return FAILED end
+    end
+    return DONE
+end
+
 local function edit()
     local first = timeline:GetStartTimecode()
     -- Drop-frame timecode skips numbers, so the sums below would be wrong.
@@ -171,6 +241,7 @@ local function edit()
     local cut = timeline:GetStartFrame() + offset
 
     if timeline:GetIsTrackLocked("video", TRACK) then return LOCKED end
+    if TIMES then return cut_all(fps) end
     if CLIP then
         local clip, problem = clip_by_place()
         if not clip then return problem end
@@ -214,13 +285,8 @@ local function edit()
     if not tracks then return LOCKED end
     if ACTION == "delete" then return delete_clips({clip}, tracks) end
 
-    local h, m, s, f = first:match("(%d+):(%d+):(%d+):(%d+)")
-    local frames = ((h * 60 + m) * 60 + s) * fps + f + offset
-    local seconds = math.floor(frames / fps)
-    local timecode = string.format("%02d:%02d:%02d:%02d", math.floor(seconds / 3600),
-        math.floor(seconds / 60) % 60, seconds % 60, frames % fps)
-    timeline:SetCurrentTimecode(timecode)
-    if timeline:GetCurrentTimecode() ~= timecode then return FAILED end
+    local timecode = move_playhead(offset, fps)
+    if not timecode then return FAILED end
     show(READY)
     for _ = 1, 60 do
         if ACTION == "cut" then

@@ -135,6 +135,33 @@ def check_trim() -> None:
                 raise AssertionError(f"Expected a refusal: {reason}")
 
 
+def check_cut_many() -> None:
+    fake = FakeResolve([None, live.RUNNING, live.READY], [])
+    answers = iter([[live.READY, live.READY_AGAIN], [live.READY_AGAIN, live.READY], [live.READY, live.DONE]])
+    press = fake.press
+
+    def press_and_answer(*path: str) -> None:
+        if path == RAZOR:
+            fake.replies[RAZOR] = next(answers)
+        press(*path)
+
+    fake.press = press_and_answer
+    assert run_edit(fake, lambda: live.cut_many([4, 1.5, 2])) == ("My Project", None)
+    assert fake.pressed == [STOP, MENU_SCRIPT, RAZOR, RAZOR, RAZOR], fake.pressed
+    assert "local TIMES = {1.5, 2.0, 4.0}\n" in fake.script_when_run
+    for status, expected in [(5, "no clip at one or more of those"), (6, "a cut at each of those"), (22, "one at a time")]:
+        fake = FakeResolve([live.RUNNING, status], [])
+        assert expected in run_edit(fake, lambda: live.cut_many([1, 2]))[1]
+    for times in ([], [0, 1], [float("nan")], [float("inf")], [1] * 61):
+        with patch.object(live, "Resolve", side_effect=AssertionError("reached Resolve")):
+            try:
+                live.cut_many(times)
+            except ValueError:
+                pass
+            else:
+                raise AssertionError(f"Expected a refusal: {times}")
+
+
 def check_waits_for_the_script_to_end() -> None:
     """Resolve ignores a script started while the last one is still running."""
     for number in (live.DONE, 5):
@@ -161,6 +188,7 @@ def check_refusals() -> None:
         18: "already has a timeline with that name",
         19: "a project with that name already exists",
         20: "could not import the edit",
+        22: "one at a time",
     }
     assert words.keys() == live.REASONS.keys(), "a status code has no test"
     for status, expected in words.items():
@@ -217,6 +245,7 @@ def check_numbers_match_lua() -> None:
         "RUNNING": live.RUNNING, "READY": live.READY, "DONE": live.DONE,
         "NO_CLIP": 5, "ALREADY_CUT": 6, "LOCKED": 7, "DROP_FRAME": 8, "FAILED": 9, "OVERLAP": 10,
         "TOO_FEW": 11, "TWO_MIDDLES": 12, "NOT_AT_CUTS": 15, "REVERSED": 16, "HOLE_INSIDE": 17, "BAD_TRIM": 13, "UNEVEN": 14,
+        "READY_AGAIN": live.READY_AGAIN, "SHARED_TRACK": 22,
     }, codes
 
 
@@ -224,6 +253,7 @@ def check_all() -> None:
     check_good_cut()
     check_delete()
     check_trim()
+    check_cut_many()
     check_waits_for_the_script_to_end()
     check_refusals()
     check_silence()

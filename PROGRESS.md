@@ -3,6 +3,23 @@
 Newest first. Each run adds: what changed, why it was chosen, how it was tested, what
 is not proven, and anything to try by hand.
 
+## 2026-12-29: Cut the open timeline to the beat
+
+- **Changed:** new tool `cut_timeline_to_beat`. It makes all the approved cuts from `suggest_cuts` in the open timeline
+  in one go, with the clips' sound, and leaves music and overlays whole. The song may start later than the timeline.
+- **You can say:** "cut this timeline to the beat of" and the song's file, "with 8 cuts", then yes to the suggestion.
+- **Why:** first item under Next.
+- **Tested in the real Resolve:** a made-up song with 5 known hits, from `suggest_cuts` to the cuts, each within a frame.
+  Also undo, times in any order, cuts that already exist, and refusals that change nothing. Separately, 12 cuts took
+  7 seconds and all fell on the right frame, at 24 and at 29.97 frames per second.
+- **Refused on purpose:** a time with no clip, and clips whose sound is on different tracks when a cut would hit both.
+- **Good to know:** it counts real seconds, as music does. `cut_timeline` counts timecode, which at 29.97 is about 2 frames
+  off after a minute. Status numbers 21 and 22 are now used, so only 23 is free below the limit of 24.
+- **Test runs:** the first live run stopped because Resolve was closed seconds after it opened, most likely by someone at
+  the computer. The rest waited for 10 minutes without input. A later run failed in the still-picture check, when
+  Resolve redrew its window while `live_check.py` read it. That helper now skips parts that went away.
+- **Not proven:** real songs, spoken requests, and more than 12 cuts at once. The small local model cannot use this tool.
+
 ## 2026-12-27: Comic-book art (`make_comic_picture`)
 
 - **Changed:** a new tool turns a moment of a video, or a traced part of it, into comic art with ink lines and printed dots.

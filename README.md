@@ -13,6 +13,7 @@ that runs only on your computer.
 | `build_edit` | Builds a whole edit in Resolve as a new timeline, with no clicks |
 | `make_comic_picture` | Turns a moment of a video, or a traced part of it, into comic-book art to flash over the shot |
 | `cut_timeline` | Cuts the timeline that is open in Resolve, with no clicks |
+| `cut_timeline_to_beat` | Cuts the open timeline at many musical hits in one go |
 | `delete_clip` | Deletes a clip from the open timeline, by time or by place, and closes the gap or leaves it |
 | `trim_clip` | Takes time off the start or end of a clip in the open timeline, and closes the gap or leaves it |
 
@@ -22,6 +23,10 @@ The first two only read the audio file. `make_timeline` saves an `.fcpxml` file 
 Say, for example, "cut at 10 seconds", "delete the clip at 7 seconds", "remove the
 clip at 7 seconds but leave the gap", "delete the middle clip", "take 2 seconds off the end of the clip at 7 seconds",
 or "make the first clip end at 5 seconds". A trim can only make a clip shorter.
+
+To cut to the music, say "cut this timeline to the beat of" and the song's file, and how many cuts you want. It
+suggests cuts first and makes them after your yes. If the song does not start together with the timeline, say
+where it starts. The cuts fall on the nearest frame to each hit, and the music itself stays whole.
 
 A place is the first, second, last or middle clip, or a clip's number on the track. With
 an even number of clips, two share the middle, so nothing changes and it asks which one.
@@ -57,7 +62,7 @@ Free Resolve runs Lua scripts only from its own menu. For each edit, the server:
 1. writes the edit into the script `resolve-mcp edit`
 2. presses Workspace > Scripts > resolve-mcp edit, through Windows accessibility
 3. waits while the script finds the clip and locks the other tracks
-4. for a cut, presses Timeline > Razor. For a delete, the script removes the clip itself.
+4. for a cut, presses Timeline > Razor, once for each cut when cutting to the beat. For a delete, the script removes the clip itself.
    A trim does both: it cuts at the new edge, then removes the piece
 5. waits for the script to compare the result, unlock the tracks and end
 
@@ -68,7 +73,7 @@ refused if the clip's sound does not start or end together with its picture at t
 
 To undo an edit in Resolve, press Ctrl+Z once, plus twice for each other track, because
 locking and unlocking those are steps too. A delete that leaves the gap needs only one.
-A trim needs one more than a cut.
+A trim needs one more than a cut. Cutting to the beat needs one for each new cut, plus the same two for each other track.
 
 Resolve must be open with a timeline, not minimized, and with no dialog showing.
 It comes to the front for a moment. This works on Windows with Resolve's English

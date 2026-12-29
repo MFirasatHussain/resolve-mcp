@@ -59,7 +59,10 @@ def wait(find, seconds: float, what: str):
 def control(parent, id_ending: str, inside: str = ""):
     items = parent.FindAll(uia.TreeScope_Descendants, api.CreateTrueCondition())
     for index in range(items.Length):
-        name = items.GetElement(index).CurrentAutomationId
+        try:
+            name = items.GetElement(index).CurrentAutomationId
+        except live.comtypes.COMError:
+            continue  # It went away while the window was redrawn, such as after a render.
         if name.endswith(id_ending) and inside in name:
             return items.GetElement(index)
     return None
@@ -254,6 +257,61 @@ def check_cut() -> None:
     refused(lambda: live.cut(10), "already has a cut")
     refused(lambda: live.cut(60), "has no clip")
     same(layout(), {"V1": after, "A1": after})
+
+
+def check_cut_to_beat() -> None:
+    """From a song with known hits, through suggest_cuts, to cuts on the open timeline."""
+    build_timeline()
+    add_overlay_and_music()
+    others = {"V2": "250-350", "A2": "100-240"}
+    song, hits = MEDIA / "beats.wav", [1.0, 2.5, 4.25, 7.0, 9.5]
+    clicks = "+".join(f"between(t,{hit},{hit + 0.05})" for hit in hits)
+    subprocess.run(
+        [imageio_ffmpeg.get_ffmpeg_exe(), "-v", "error", "-y", "-f", "lavfi",
+         "-i", f"aevalsrc='(random(0)-0.5)*({clicks})':d=11:s=22050", str(song)],
+        check=True, stdin=subprocess.DEVNULL,
+    )
+    # Two seconds into the timeline, so the hits are at 3, 4.5, 6.25, 9 and 11.5 seconds there.
+    cuts = [cut["edit_seconds"] for cut in server.suggest_cuts(str(song), 6, fps=FPS)["cuts"]]
+    assert len(cuts) == 5, cuts
+    require_test_project()
+    server.cut_timeline_to_beat(cuts, section_starts_at=2)
+    found = layout()
+    same({name: found[name] for name in others}, others)
+    same(found["A1"], found["V1"])
+    edges = sorted({int(edge) for clip in found["V1"].split() for edge in clip.split("-")})
+    wanted = sorted([0, 144, 288, 432, *(round((hit + 2) * FPS) for hit in hits)])
+    # An analysis step is shorter than a frame, but can fall on either side of one.
+    assert len(edges) == len(wanted) and all(abs(a - b) <= 1 for a, b in zip(edges, wanted)), (edges, wanted)
+    undo(1)  # Takes back the last layout(), which renamed the timeline.
+    undo(9)  # One for each cut, plus two for each of the two other tracks.
+    full = {"V1": "0-144 144-288 288-432", "A1": "0-144 144-288 288-432", **others}
+    same(layout(), full)
+
+    refused(lambda: live.cut_many([1, 60]), "no clip at one or more")
+    refused(lambda: live.cut_many([6, 12]), "a cut at each of those")
+    same(layout(), full)
+    require_test_project()
+    live.cut_many([12, 3, 3, 6, 1])  # Out of order, one twice, and two that are already cuts.
+    after = {"V1": "0-24 24-72 72-144 144-288 288-432", "A1": "0-24 24-72 72-144 144-288 288-432", **others}
+    same(layout(), after)
+
+    # The first clip's sound on its own track, running on under the clip that starts at 6 seconds.
+    run("""
+        local timeline = project:GetCurrentTimeline()
+        local first = timeline:GetItemListInTrack("video", 1)[1]
+        timeline:DeleteClips({timeline:GetItemListInTrack("audio", 1)[1]}, false)
+        timeline:AddTrack("audio", "mono")
+        project:GetMediaPool():AppendToTimeline({{mediaPoolItem = first:GetMediaPoolItem(), startFrame = 0,
+            endFrame = 140, trackIndex = 3, recordFrame = timeline:GetStartFrame() + 10, mediaType = 2}})
+        timeline:SetClipsLinked({first, timeline:GetItemListInTrack("audio", 3)[1]}, true)
+    """)
+    uneven = {**after, "A1": "24-72 72-144 144-288 288-432", "A3": "10-150"}
+    same(layout(), uneven)
+    refused(lambda: live.cut_many([0.5, 6.1]), "one at a time")
+    same(layout(), uneven)
+    run('project:GetCurrentTimeline():SetTrackLock("audio", 1, true)')
+    refused(lambda: live.cut_many([2, 8]), "is locked")
 
 
 def check_delete() -> None:
@@ -555,7 +613,7 @@ def check_still_picture() -> None:
     assert 45 < frames[0] < 85 and frames[30] > frames[0] + 50 and frames[47] < 45, list(frames)
 
 
-CHECKS = [check_cut, check_delete, check_delete_by_place, check_delete_stretch, check_trim, check_build, check_still_picture]
+CHECKS = [check_cut, check_cut_to_beat, check_delete, check_delete_by_place, check_delete_stretch, check_trim, check_build, check_still_picture]
 if "--local" in sys.argv:
     CHECKS = [check_local_model]
 

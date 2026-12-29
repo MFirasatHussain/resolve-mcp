@@ -152,6 +152,35 @@ def cut_timeline(seconds: float, video_track: int = 1) -> dict[str, Any]:
 
 
 @server.tool()
+def cut_timeline_to_beat(
+    cut_seconds: list[float], section_starts_at: float = 0.0, video_track: int = 1
+) -> dict[str, Any]:
+    """Cut the timeline that is open in DaVinci Resolve right now at many musical hits, in one go.
+
+    Use this when the user asks to cut the open timeline to the beat or to the music.
+    First call suggest_cuts on the song's file, with one more clip than the cuts wanted.
+    Show the user the cuts and get a yes. Then give all its edit_seconds here as cut_seconds.
+
+    edit_seconds count from the start of the section of the song. section_starts_at is where
+    that moment of the song plays on the timeline, in seconds, and is added to every cut. It is
+    0 if the section starts together with the timeline. If you do not know where the song
+    starts on the timeline, ask the user, because this cannot see it.
+
+    It splits the clips on that video track, with their linked sound, and leaves other
+    tracks, such as the music, whole. Nothing moves and nothing is removed. Cuts that are
+    already there stay. If any time has no clip, nothing is cut. It takes about a second per
+    cut, for up to 60 cuts, and the user should not use Resolve meanwhile. To undo it all in
+    Resolve, press Ctrl+Z once per new cut, plus twice for each other track.
+    """
+    try:
+        times = [section_starts_at + seconds for seconds in cut_seconds]
+        project = live.cut_many(times, video_track)
+    except ValueError as error:
+        raise ToolError(str(error)) from error
+    return {"project": project, "cuts_at_seconds": [round(time, 3) for time in sorted(times)], "video_track": video_track}
+
+
+@server.tool()
 def delete_clip(
     seconds: float | None = None,
     video_track: int = 1,

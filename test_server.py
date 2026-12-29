@@ -87,7 +87,7 @@ async def main() -> None:
             names = {tool.name for tool in (await client.list_tools()).tools}
             assert names == {
                 "find_beats", "suggest_cuts", "make_timeline", "build_edit", "make_comic_picture",
-                "cut_timeline", "delete_clip", "trim_clip",
+                "cut_timeline", "cut_timeline_to_beat", "delete_clip", "trim_clip",
             }, names
 
             result = await client.call_tool("find_beats", {"audio_path": str(track)})
@@ -123,6 +123,8 @@ async def main() -> None:
 
             # Refused before it reaches Resolve, so this never edits a real timeline.
             result = await client.call_tool("cut_timeline", {"seconds": 0})
+            assert result.is_error and "after the start" in result.content[0].text, result.content
+            result = await client.call_tool("cut_timeline_to_beat", {"cut_seconds": [1, 2], "section_starts_at": -1})
             assert result.is_error and "after the start" in result.content[0].text, result.content
             result = await client.call_tool("delete_clip", {"seconds": -1})
             assert result.is_error and "inside the timeline" in result.content[0].text, result.content

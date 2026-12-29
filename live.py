@@ -24,11 +24,11 @@ SCRIPT = Path(
 IDLE = "-- resolve-mcp writes each edit here just before running it.\n"
 
 # What the script can show. The numbers match those in edit.lua.
-RUNNING, READY, DONE = 2, 3, 4
+RUNNING, READY, DONE, READY_AGAIN = 2, 3, 4, 21
 SETTLE_SECONDS = 0.3  # How long a script may take to end after its last visible step.
 REASONS = {
-    5: "Nothing was changed: video track {track} has no clip at {seconds} seconds",
-    6: "Nothing was cut: video track {track} already has a cut at {seconds} seconds",
+    5: "Nothing was changed: video track {track} has no clip at {when}",
+    6: "Nothing was cut: video track {track} already has a cut at {when}",
     7: "Nothing was changed: video track {track}, or the track with that clip's sound, is locked",
     8: "Nothing was changed: timelines with drop-frame timecode are not supported yet",
     9: "Resolve did not make the edit as expected. Check the timeline before trying again",
@@ -47,8 +47,11 @@ REASONS = {
     18: "Nothing was made: this project already has a timeline with that name. Pick another name",
     19: "Nothing was made: a project with that name already exists. Pick another name",
     20: "Resolve could not import the edit, so no timeline was made",
+    22: "Nothing was changed: the sound of these clips is on different tracks, and some of it would be cut "
+        "in the wrong place. Make these cuts one at a time",
 }
 
+MOST_CUTS = 60  # In one edit. Claude waits for the answer, so it cannot take minutes.
 MIDDLES = ("middle", "earlier middle", "later middle")
 
 comtypes.client.GetModule("UIAutomationCore.dll")
@@ -171,6 +174,18 @@ def cut(seconds: float, track: int = 1) -> str:
     return edit("cut", seconds, track)
 
 
+def cut_many(times: list[float], track: int = 1) -> str:
+    """Cut the open timeline at all of these times, as one edit, and return the project's name.
+
+    Checks every time before the first cut. Cuts that are already there are left as they are.
+    """
+    if not 1 <= len(times) <= MOST_CUTS:
+        raise ValueError(f"Give between 1 and {MOST_CUTS} times to cut at")
+    if not all(0 < time < float("inf") for time in times):
+        raise ValueError("Every cut must be after the start of the timeline")
+    return edit("cuts", 0, track, times=sorted(times))
+
+
 def delete(
     seconds: float | None = None, track: int = 1, close_gap: bool = True, clip: int | str | None = None,
     until: float | None = None,
@@ -210,7 +225,7 @@ def trim(seconds: float, edge: str, remove: float | None = None, track: int = 1,
 
 def edit(
     action: str, seconds: float, track: int, close_gap: bool = False, clip: int | str | None = None,
-    remove: float | None = None, until: float | None = None,
+    remove: float | None = None, until: float | None = None, times: list[float] | None = None,
 ) -> str:
     """Run one edit in Resolve and return the name of its project."""
     if track < 1:
@@ -221,11 +236,15 @@ def edit(
         "CLIP": "nil" if clip is None else f'"{clip}"' if clip in MIDDLES else str(clip),
         "UNTIL": "nil" if until is None else repr(float(until)),
         "REMOVE": "nil" if remove is None else repr(float(remove)),
+        "TIMES": "nil" if times is None else "{" + ", ".join(repr(float(time)) for time in times) + "}",
     }
     try:
         return run_script(TEMPLATE.read_text(encoding="utf-8"), values)
     except ValueError as error:
-        raise ValueError(str(error).format(seconds=f"{seconds:g}", track=track)) from error
+        when = f"{seconds:g} seconds" if times is None else "one or more of those times"
+        if times and str(error) == REASONS[6]:  # Only refused if there is nothing left to cut.
+            when = "each of those times"
+        raise ValueError(str(error).format(when=when, track=track)) from error
 
 
 def run_script(script: str, values: dict[str, str], finish_seconds: float | None = None) -> str:
@@ -253,9 +272,9 @@ def run_script(script: str, values: dict[str, str], finish_seconds: float | None
             SCRIPT.write_text(IDLE, encoding="utf-8")
         if not finish_seconds:
             status = wait_for(resolve, {READY, DONE, *REASONS}, 5)
-        if status == READY:
+        while status in (READY, READY_AGAIN):  # Once for each cut.
             resolve.press("Timeline", "Razor")
-            status = wait_for(resolve, {DONE, *REASONS}, 5)
+            status = wait_for(resolve, {READY, READY_AGAIN, DONE, *REASONS} - {status}, 5)
         wait_until_finished(resolve, status)
         if status != DONE:
             raise ValueError(
