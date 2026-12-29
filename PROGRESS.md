@@ -3,6 +3,28 @@
 Newest first. Each run adds: what changed, why it was chosen, how it was tested, what
 is not proven, and anything to try by hand.
 
+## 2026-12-29: Punch in on a clip, and set it back
+
+- **Changed:** new tool `zoom_clip`. It makes one clip in the open timeline closer or wider at once, around the middle of
+  the frame, or sets it back to how it looked before the first zoom, even after several zooms.
+- **You can say:** "punch in on the clip at 7 seconds", "punch in on the last clip, twice as close", "punch in from 5 to
+  7 seconds", or "set that clip back".
+- **Why:** first item under Next.
+- **Tested in the real Resolve:** zooms by time and by place, zooming twice, other clips and tracks staying whole, undo,
+  setting back, setting back both pieces after a cut, a clip already zoomed and moved by hand, and the refusals. Exported
+  frames of a moved clip showed the picture growing 1.5 times around the middle.
+- **Refused on purpose:** titles, a locked track, and a clip whose zoom or position already moves. Resolve accepts a new
+  zoom there but does not show it. Scripts cannot see such moves, so the timeline is exported to a temporary folder and
+  read before anything changes. The file is deleted right after.
+- **Good to know:** how the clip looked before is kept in the project, with the clip's file in the media pool. If the zoom
+  is changed by hand in Resolve after a punch in, "set back" refuses, because it no longer knows that look.
+- **Resolve closed by itself once** while exploring: its window went away about a minute after it opened, just after a script
+  had set the zoom of a clip with a moving zoom, and it ended without a trace in the Windows log. The same steps did not
+  repeat it, and the tool now never sets such a clip. The cause is unknown.
+- **Test runs:** someone was using the computer early in this run, so live tests waited for 10 minutes without input.
+- **Not proven:** spoken requests, big projects, moves set by hand in Resolve's Inspector (only those from `build_edit`),
+  and "from 5 to 7 seconds" as one request, which is two cuts and a zoom. The small local model cannot use this tool.
+
 ## 2026-12-29: Cut the open timeline to the beat
 
 - **Changed:** new tool `cut_timeline_to_beat`. It makes all the approved cuts from `suggest_cuts` in the open timeline

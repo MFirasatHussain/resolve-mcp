@@ -1,5 +1,5 @@
--- Makes one edit in the open timeline: ACTION is "cut", "cuts", "delete", "trim start" or
--- "trim end". live.py fills in the values below and runs this from Workspace > Scripts.
+-- Makes one edit in the open timeline: ACTION is "cut", "cuts", "delete", "trim start",
+-- "trim end", "zoom" or "zoom back". live.py fills in the values below and runs this from Workspace > Scripts.
 -- For a cut or a trim it then presses Timeline > Razor when told to.
 --
 -- Menu scripts cannot send text back. So each step is shown as a very short
@@ -21,6 +21,12 @@ local BAD_TRIM, UNEVEN = 13, 14
 -- READY and READY_AGAIN in turn, so live.py can tell a new request from the last one.
 local TIMES = --[[TIMES]]
 local READY_AGAIN, SHARED_TRACK = 21, 22
+-- For "zoom": how many times closer. The numbers are nearly used up, so a zoom shares these
+-- with edits that never happen together with one. live.py has other words for them then.
+local CLOSER = --[[CLOSER]]
+-- An empty folder where this script and live.py leave files for each other during a zoom.
+local FOLDER = --[[FOLDER]]
+local NOT_ZOOMED, TOO_FAR, NO_SOURCE, MOVING, UNKNOWN = 6, 13, 14, 15, 16
 
 local project = resolve:GetProjectManager():GetCurrentProject()
 local timeline = project and project:GetCurrentTimeline()
@@ -232,6 +238,81 @@ local function cut_all(fps)
     return DONE
 end
 
+local LOOK = {"ZoomX", "ZoomY", "Pan", "Tilt"}
+
+local function look_of(clip)
+    local values = {}
+    for index, name in ipairs(LOOK) do values[index] = clip:GetProperty(name) end
+    return values
+end
+
+local function words(look)
+    return string.format("%.4f %.4f %.2f %.2f", unpack(look))
+end
+
+-- Whether the clip's zoom or position moves while it plays. Resolve would then accept a new zoom
+-- without showing it. Scripts cannot see that, but an exported timeline holds it. This one cannot
+-- read files either, so live.py reads it and answers with a file named "go", "stop" or "unknown".
+local function check_moves(clip)
+    local clips, place = timeline:GetItemListInTrack("video", TRACK), 0
+    table.sort(clips, function(a, b) return a:GetStart() < b:GetStart() end)
+    for index, item in ipairs(clips) do
+        if item:GetUniqueId() == clip:GetUniqueId() then place = index end
+    end
+    local file = string.format("%s/%d %d %d.otio", FOLDER, TRACK, place, #clips)
+    if not timeline:Export(file, resolve.EXPORT_OTIO, resolve.EXPORT_NONE) then return UNKNOWN end
+    show(READY)
+    for _ = 1, 80 do
+        if bmd.fileexists(FOLDER .. "/go") then return nil end
+        if bmd.fileexists(FOLDER .. "/stop") then return MOVING end
+        if bmd.fileexists(FOLDER .. "/unknown") then break end
+        bmd.wait(0.05)
+    end
+    return UNKNOWN
+end
+
+-- Zoom a clip in or out from how it looks now, or put back how it looked before the first zoom.
+-- That first look is kept with the clip's file in the media pool, where it is saved with the
+-- project. It is kept under the clip's own id, and under how the clip looks now, because when
+-- a zoomed clip is cut, the second piece gets a new id.
+local function zoom(clip)
+    local source, now = clip:GetMediaPoolItem(), look_of(clip)
+    if not source then return NO_SOURCE end
+    local own, shared = "resolve-mcp zoom " .. clip:GetUniqueId(), "resolve-mcp zoom " .. words(now)
+    local before = tostring(source:GetThirdPartyMetadata(own) or "")
+    -- If the look was changed by hand since, the clip's own note no longer counts.
+    if before:sub(1, #words(now) + 1) == words(now) .. " " then
+        before = before:sub(#words(now) + 2)
+    else
+        before = tostring(source:GetThirdPartyMetadata(shared) or "")
+    end
+    local wanted = {}
+    if CLOSER then
+        if before == "" then before = words(now) end
+        -- The position grows too, so what is in the middle of the frame stays there.
+        for index, value in ipairs(now) do wanted[index] = value * CLOSER end
+        if math.max(math.abs(wanted[1]), math.abs(wanted[2])) > 100 then return TOO_FAR end
+    else
+        if before == "" or before == words(now) then return NOT_ZOOMED end
+        for value in before:gmatch("%S+") do wanted[#wanted + 1] = tonumber(value) end
+    end
+    local problem = check_moves(clip)
+    if problem then return problem end
+    for index, name in ipairs(LOOK) do
+        -- Zoom X takes Y along. Each setting is an undo step, so set only what is still different.
+        if math.abs(clip:GetProperty(name) - wanted[index]) > 0.00005 then clip:SetProperty(name, wanted[index]) end
+    end
+    local after = look_of(clip)
+    for index, value in ipairs(wanted) do
+        if math.abs(after[index] - value) > (index < 3 and 0.001 or 0.1) then return FAILED end
+    end
+    if CLOSER then
+        source:SetThirdPartyMetadata(own, words(after) .. " " .. before)
+        source:SetThirdPartyMetadata("resolve-mcp zoom " .. words(after), before)
+    end
+    return DONE
+end
+
 local function edit()
     local first = timeline:GetStartTimecode()
     -- Drop-frame timecode skips numbers, so the sums below would be wrong.
@@ -245,6 +326,7 @@ local function edit()
     if CLIP then
         local clip, problem = clip_by_place()
         if not clip then return problem end
+        if ACTION == "zoom" or ACTION == "zoom back" then return zoom(clip) end
         local tracks = lock_others({clip})
         return tracks and delete_clips({clip}, tracks) or LOCKED
     end
@@ -266,6 +348,7 @@ local function edit()
         if item:GetStart() <= cut and cut < item:GetEnd() then clip = item end
     end
     if not clip then return NO_CLIP end
+    if ACTION == "zoom" or ACTION == "zoom back" then return zoom(clip) end
 
     local first_frame = clip:GetStart()
     if ACTION ~= "cut" and ACTION ~= "delete" then

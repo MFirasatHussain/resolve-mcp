@@ -87,7 +87,7 @@ async def main() -> None:
             names = {tool.name for tool in (await client.list_tools()).tools}
             assert names == {
                 "find_beats", "suggest_cuts", "make_timeline", "build_edit", "make_comic_picture",
-                "cut_timeline", "cut_timeline_to_beat", "delete_clip", "trim_clip",
+                "cut_timeline", "cut_timeline_to_beat", "delete_clip", "trim_clip", "zoom_clip",
             }, names
 
             result = await client.call_tool("find_beats", {"audio_path": str(track)})
@@ -130,6 +130,8 @@ async def main() -> None:
             assert result.is_error and "inside the timeline" in result.content[0].text, result.content
             result = await client.call_tool("trim_clip", {"seconds": 5, "edge": "end", "remove_seconds": 0})
             assert result.is_error and "above 0" in result.content[0].text, result.content
+            result = await client.call_tool("zoom_clip", {"seconds": 5, "zoom": 0})
+            assert result.is_error and "between 0.1 and 10" in result.content[0].text, result.content
             missing = {"path": "missing.mov", "start_frame": 0, "frames": 30}
             result = await client.call_tool("build_edit", {"name": "test", "clips": [missing]})
             assert result.is_error and "No such file" in result.content[0].text, result.content

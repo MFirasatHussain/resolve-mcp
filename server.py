@@ -261,6 +261,45 @@ def trim_clip(
     return {"project": project, "trimmed": edge, "video_track": video_track, "gap_closed": close_gap}
 
 
+@server.tool()
+def zoom_clip(
+    zoom: float = 1.2,
+    seconds: float | None = None,
+    clip: int | Literal["middle", "earlier middle", "later middle"] | None = None,
+    set_back: bool = False,
+    video_track: int = 1,
+) -> dict[str, Any]:
+    """Punch in on a clip in the timeline that is open in DaVinci Resolve right now, or set it back.
+
+    Use this when the user asks to punch in, zoom in, go closer or wider on a clip. It is
+    an instant, steady zoom for the whole clip. A zoom that moves needs build_edit.
+    zoom counts from how the clip looks now: 1.2 is a normal punch in, 1.5 a strong one,
+    2 twice as close, and 0.8 goes wider, which can show black around the picture. The
+    middle of the frame stays in the middle.
+
+    Say which clip with either seconds or clip, not both. seconds is any moment inside it,
+    counted from the start of the timeline, so "1 minute 5 seconds" is 65. clip is its
+    place on the track: 1 is the first, -1 the last, or "middle". With an even number of
+    clips, "middle" changes nothing: ask which one, and use "earlier middle" or "later middle".
+
+    To punch in for only a part, such as from 5 to 7 seconds, first call cut_timeline at 5
+    and at 7, then this with a time in between.
+
+    With set_back, zoom is not used: the clip goes back to how it looked before the first
+    zoom made with this tool, also after several zooms or on another day.
+
+    Nothing moves on the timeline. The user does not need to click anything. To undo it in
+    Resolve, press Ctrl+Z once, or up to three times if the clip had been moved off-center.
+    """
+    try:
+        project = live.zoom(None if set_back else zoom, seconds, video_track, clip)
+    except ValueError as error:
+        raise ToolError(str(error)) from error
+    place = {"clip_at_seconds": seconds} if clip is None else {"clip": clip}
+    change = {"set_back": True} if set_back else {"times_closer": zoom}
+    return {"project": project, **place, "video_track": video_track, **change}
+
+
 class Move(BaseModel):
     """A zoom or pan that happens while the clip plays. Leave out what should not change."""
 

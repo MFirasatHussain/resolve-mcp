@@ -6,8 +6,10 @@ the same way a screen reader does. No MCP code in here.
 """
 
 import ctypes
+import json
 import re
 import sys
+import tempfile
 import threading
 import time
 from ctypes import wintypes
@@ -50,6 +52,20 @@ REASONS = {
     22: "Nothing was changed: the sound of these clips is on different tracks, and some of it would be cut "
         "in the wrong place. Make these cuts one at a time",
 }
+
+# A zoom shares these numbers with refusals of other edits, because a number must stay below 24.
+ZOOM_REASONS = {
+    **REASONS,
+    6: "Nothing was changed: that clip looks the way it did before any zoom made here, so there is nothing to set back",
+    13: "Nothing was changed: that is closer than Resolve can zoom",
+    14: "Nothing was changed: that is a title or another clip without a file, which cannot be zoomed this way",
+    15: "Nothing was changed: that clip already has a zoom or position that moves while it plays, and "
+        "Resolve would not show another one",
+    16: "Nothing was changed: could not check whether that clip already has a moving zoom",
+}
+
+# What Resolve calls the settings a zoom changes, in an exported timeline.
+MOVES = {"transformationZoomX", "transformationZoomY", "transformationPan", "transformationTilt"}
 
 MOST_CUTS = 60  # In one edit. Claude waits for the answer, so it cannot take minutes.
 MIDDLES = ("middle", "earlier middle", "later middle")
@@ -194,17 +210,11 @@ def delete(
 
     With until, delete every clip from the cut at seconds to the cut at until.
     """
-    if (seconds is None) == (clip is None):
-        raise ValueError("Give either a time or the place of the clip, not both")
-    if clip is None:
-        if seconds < 0:
-            raise ValueError("The time must be inside the timeline, which starts at 0")
-        if until is not None and until <= seconds:
-            raise ValueError("The end of the stretch must be after its start")
-    elif until is not None:
+    check_place(seconds, clip)
+    if until is not None and clip is not None:
         raise ValueError("A stretch needs a time to start at, not the place of a clip")
-    elif clip not in MIDDLES and (type(clip) is not int or clip == 0):
-        raise ValueError("The clip must be a number, such as 1 for the first or -1 for the last, or \"middle\"")
+    if until is not None and until <= seconds:
+        raise ValueError("The end of the stretch must be after its start")
     return edit("delete", seconds or 0, track, close_gap, clip, until=until)
 
 
@@ -223,9 +233,60 @@ def trim(seconds: float, edge: str, remove: float | None = None, track: int = 1,
     return edit(f"trim {edge}", seconds, track, close_gap, remove=remove)
 
 
+def zoom(
+    closer: float | None, seconds: float | None = None, track: int = 1, clip: int | str | None = None,
+) -> str:
+    """Show the clip at this time or place this many times closer, and return the project's name.
+
+    With None, set the clip back to how it looked before the first zoom.
+    """
+    if closer is not None and not 0.1 <= closer <= 10:
+        raise ValueError("The zoom must be between 0.1 and 10 times. Above 1 goes closer, below 1 goes wider")
+    check_place(seconds, clip)
+    with tempfile.TemporaryDirectory(prefix="resolve-mcp ") as folder:
+        return edit(
+            "zoom back" if closer is None else "zoom", seconds or 0, track, clip=clip, closer=closer, folder=Path(folder)
+        )
+
+
+def answer_moves(folder: Path) -> None:
+    """Tell the zoom script whether its clip can be zoomed, from the timeline it exported here."""
+    try:
+        answer = "stop" if clip_moves(next(folder.glob("*.otio"))) else "go"
+    except (OSError, ValueError, LookupError, StopIteration):  # Not a file as expected.
+        answer = "unknown"
+    (folder / answer).touch()
+
+
+def clip_moves(file: Path) -> bool:
+    """Whether the zoom or position of one clip has keyframes. The file's name says which clip."""
+    track, place, count = (int(number) for number in file.stem.split())
+    tracks = json.loads(file.read_text(encoding="utf-8"))["tracks"]["children"]
+    items = [item for item in tracks if item["kind"] == "Video"][track - 1]["children"]
+    clips = [item for item in items if not item["OTIO_SCHEMA"].startswith(("Gap.", "Transition."))]
+    if len(clips) != count:
+        raise ValueError("The exported timeline has other clips than the open one")
+    for effect in clips[place - 1].get("effects") or []:
+        for parameter in effect["metadata"].get("Resolve_OTIO", {}).get("Parameters", []):
+            if parameter["Parameter ID"] in MOVES and parameter.get("Key Frames"):
+                return True
+    return False
+
+
+def check_place(seconds: float | None, clip: int | str | None) -> None:
+    """Refuse a clip that is not named by exactly one time or place."""
+    if (seconds is None) == (clip is None):
+        raise ValueError("Give either a time or the place of the clip, not both")
+    if clip is None and not 0 <= seconds < float("inf"):
+        raise ValueError("The time must be inside the timeline, which starts at 0")
+    if clip is not None and clip not in MIDDLES and (type(clip) is not int or clip == 0):
+        raise ValueError("The clip must be a number, such as 1 for the first or -1 for the last, or \"middle\"")
+
+
 def edit(
     action: str, seconds: float, track: int, close_gap: bool = False, clip: int | str | None = None,
     remove: float | None = None, until: float | None = None, times: list[float] | None = None,
+    closer: float | None = None, folder: Path | None = None,
 ) -> str:
     """Run one edit in Resolve and return the name of its project."""
     if track < 1:
@@ -237,9 +298,12 @@ def edit(
         "UNTIL": "nil" if until is None else repr(float(until)),
         "REMOVE": "nil" if remove is None else repr(float(remove)),
         "TIMES": "nil" if times is None else "{" + ", ".join(repr(float(time)) for time in times) + "}",
+        "CLOSER": "nil" if closer is None else repr(float(closer)),
+        "FOLDER": "nil" if folder is None else json.dumps(folder.as_posix(), ensure_ascii=False),
     }
     try:
-        return run_script(TEMPLATE.read_text(encoding="utf-8"), values)
+        reasons = ZOOM_REASONS if action.startswith("zoom") else REASONS
+        return run_script(TEMPLATE.read_text(encoding="utf-8"), values, reasons=reasons, folder=folder)
     except ValueError as error:
         when = f"{seconds:g} seconds" if times is None else "one or more of those times"
         if times and str(error) == REASONS[6]:  # Only refused if there is nothing left to cut.
@@ -247,11 +311,15 @@ def edit(
         raise ValueError(str(error).format(when=when, track=track)) from error
 
 
-def run_script(script: str, values: dict[str, str], finish_seconds: float | None = None) -> str:
+def run_script(
+    script: str, values: dict[str, str], finish_seconds: float | None = None, reasons: dict[int, str] = REASONS,
+    folder: Path | None = None,
+) -> str:
     """Run a script in Resolve with these values filled in, and return the open project's name.
 
     With finish_seconds, wait that long for the end alone. Such a script may open
-    another project, so it cannot always show that it started.
+    another project, so it cannot always show that it started. With a folder, a script that is
+    ready waits for answer_moves, not for a cut.
     """
     for name, value in values.items():
         script = script.replace(f"--[[{name}]]", value)
@@ -273,11 +341,14 @@ def run_script(script: str, values: dict[str, str], finish_seconds: float | None
         if not finish_seconds:
             status = wait_for(resolve, {READY, DONE, *REASONS}, 5)
         while status in (READY, READY_AGAIN):  # Once for each cut.
-            resolve.press("Timeline", "Razor")
+            if folder:
+                answer_moves(folder)
+            else:
+                resolve.press("Timeline", "Razor")
             status = wait_for(resolve, {READY, READY_AGAIN, DONE, *REASONS} - {status}, 5)
         wait_until_finished(resolve, status)
         if status != DONE:
             raise ValueError(
-                REASONS.get(status, "Resolve did not confirm the edit. Check the timeline before trying again")
+                reasons.get(status, "Resolve did not confirm the edit. Check the timeline before trying again")
             )
         return Resolve().window.CurrentName.removeprefix("DaVinci Resolve - ")

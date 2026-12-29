@@ -3,6 +3,7 @@
 test_server.py runs this. To run only these: .venv\\Scripts\\python test_live.py
 """
 
+import json
 import re
 import tempfile
 from pathlib import Path
@@ -162,6 +163,53 @@ def check_cut_many() -> None:
                 raise AssertionError(f"Expected a refusal: {times}")
 
 
+def check_zoom() -> None:
+    for closer, clip, action, number in [(1.5, None, "zoom", "1.5"), (None, -1, "zoom back", "nil")]:
+        fake = FakeResolve([None, live.RUNNING, live.READY, live.DONE], [])
+        assert run_edit(fake, lambda: live.zoom(closer, 7 if clip is None else None, 2, clip)) == ("My Project", None)
+        assert fake.pressed == [STOP, MENU_SCRIPT], "a zoom must not press Razor"
+        assert f'"{action}", {7.0 if clip is None else 0.0}, 2, false\n' in fake.script_when_run
+        assert f"local CLOSER = {number}\n" in fake.script_when_run
+    # These numbers mean something else for the other edits.
+    for status, expected in {6: "nothing to set back", 13: "closer than", 14: "a title", 15: "moves while", 16: "could not check", 7: "is locked"}.items():
+        fake = FakeResolve([live.RUNNING, status], [])
+        assert expected in run_edit(fake, lambda: live.zoom(2, 1))[1]
+    nan = float("nan")
+    for arguments in [(0, 1), (-1, 1), (11, 1), (nan, 1), (2,), (2, -1), (2, nan), (2, 1, 0), (2, 1, 1, 1), (2, None, 1, 0)]:
+        with patch.object(live, "Resolve", side_effect=AssertionError("reached Resolve")):
+            try:
+                live.zoom(*arguments)
+            except ValueError:
+                pass
+            else:
+                raise AssertionError(f"Expected a refusal: {arguments}")
+
+
+def check_moving_clips_are_found() -> None:
+    """Every answer to the zoom script, from exported timelines."""
+    def clip(**keys: dict) -> dict:
+        parameters = [{"Parameter ID": name, "Key Frames": found} for name, found in keys.items()]
+        return {"OTIO_SCHEMA": "Clip.2", "effects": [{"metadata": {"Resolve_OTIO": {"Parameters": parameters}}}, {"metadata": {}}]}
+
+    gap, plain = {"OTIO_SCHEMA": "Gap.1"}, {"OTIO_SCHEMA": "Clip.2", "effects": None}
+    moving = {"0": {"Value": 1}}
+    track = [gap, plain, {"OTIO_SCHEMA": "Transition.1"}, clip(transformationZoomX=moving), clip(transformationZoomX={}),
+             clip(dynamicZoomScale=moving), clip(transformationPan=moving)]
+    sound = {"kind": "Audio", "children": [plain]}
+    timeline = json.dumps({"tracks": {"children": [{"kind": "Video", "children": [plain]}, sound, {"kind": "Video", "children": track}]}})
+    for name, text, answer in [
+        ("2 1 5", timeline, "go"), ("2 2 5", timeline, "stop"), ("2 3 5", timeline, "go"), ("2 4 5", timeline, "go"),
+        ("2 5 5", timeline, "stop"), ("1 1 1", timeline, "go"), ("2 1 4", timeline, "unknown"),
+        ("3 1 1", timeline, "unknown"), ("1 1 1", "not a timeline", "unknown"), (None, "", "unknown"),
+    ]:
+        with tempfile.TemporaryDirectory() as folder:
+            if name:
+                (Path(folder) / f"{name}.otio").write_text(text, encoding="utf-8")
+            live.answer_moves(Path(folder))
+            answers = [file.name for file in Path(folder).iterdir() if file.suffix != ".otio"]
+            assert answers == [answer], (name, answers)
+
+
 def check_waits_for_the_script_to_end() -> None:
     """Resolve ignores a script started while the last one is still running."""
     for number in (live.DONE, 5):
@@ -246,6 +294,7 @@ def check_numbers_match_lua() -> None:
         "NO_CLIP": 5, "ALREADY_CUT": 6, "LOCKED": 7, "DROP_FRAME": 8, "FAILED": 9, "OVERLAP": 10,
         "TOO_FEW": 11, "TWO_MIDDLES": 12, "NOT_AT_CUTS": 15, "REVERSED": 16, "HOLE_INSIDE": 17, "BAD_TRIM": 13, "UNEVEN": 14,
         "READY_AGAIN": live.READY_AGAIN, "SHARED_TRACK": 22,
+        "NOT_ZOOMED": 6, "TOO_FAR": 13, "NO_SOURCE": 14, "MOVING": 15, "UNKNOWN": 16,
     }, codes
 
 
@@ -254,6 +303,8 @@ def check_all() -> None:
     check_delete()
     check_trim()
     check_cut_many()
+    check_zoom()
+    check_moving_clips_are_found()
     check_waits_for_the_script_to_end()
     check_refusals()
     check_silence()

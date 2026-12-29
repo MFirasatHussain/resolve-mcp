@@ -24,6 +24,7 @@ It takes about 5 seconds. "Tool ... failed" lines are expected; "All checks pass
 - Subprocesses need `stdin=subprocess.DEVNULL`.
 - Each tool's docstring is what Claude reads to choose it, so keep it accurate.
 - Status numbers in `live.py` and the scripts in `resolve_scripts` must match, and stay below 24.
+  Only 23 is free, so a zoom reuses numbers of other edits, with its own words in `ZOOM_REASONS`.
 - Keep the code small. Update README.md and `test_server.py` with every tool change.
 
 ## Testing in the real Resolve
@@ -44,6 +45,8 @@ Resolve, or 30 if a test project is already open. Exit code 3 means the user has
   Scripts cannot set keyframes or change titles that come from a file, but an imported FCPXML brings
   keyframes along, and Text+ titles can be inserted at the end and moved. The "fill" scaling does nothing
   on clips with a changed speed. Pan and Tilt count from the picture as it fits in the frame, not from the frame.
+  Scripts cannot see keyframes: on a clip with a moving zoom, SetProperty says it worked but the picture stays
+  the same. An exported .otio timeline does list them. Menu scripts cannot read files, only see that one exists.
   Generated video needs `-pix_fmt yuv420p`, or Resolve imports only its sound.
 
 ## Safety

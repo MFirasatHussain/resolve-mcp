@@ -446,6 +446,87 @@ def check_trim() -> None:
     refused(lambda: live.trim(6, "end", 1), "is locked")
 
 
+def check_zoom() -> None:
+    build_timeline()
+    add_overlay_and_music()
+    full = "0-144 144-288 288-432"
+    places = {"V1": full, "A1": full, "V2": "250-350", "A2": "100-240"}
+
+    def looks() -> str:
+        """Zoom, or zoom and position, of every picture on the first two video tracks."""
+        text = run("""
+            local parts = {}
+            for track = 1, 2 do
+                for _, clip in ipairs(project:GetCurrentTimeline():GetItemListInTrack("video", track) or {}) do
+                    local x, y = clip:GetProperty("ZoomX"), clip:GetProperty("ZoomY")
+                    local pan, tilt = clip:GetProperty("Pan"), clip:GetProperty("Tilt")
+                    local place = (pan ~= 0 or tilt ~= 0) and string.format(" at %.0f %.0f", pan, tilt) or ""
+                    parts[#parts + 1] = string.format("%.2f", x) .. (x ~= y and string.format(" by %.2f", y) or "") .. place
+                end
+            end
+            report(table.concat(parts, ", "))
+        """)
+        require_test_project()
+        return text
+
+    same(looks(), "1.00, 1.00, 1.00, 1.00")
+    refused(lambda: live.zoom(None, 7), "nothing to set back")
+    server.zoom_clip(1.5, seconds=7)
+    same(looks(), "1.00, 1.50, 1.00, 1.00")
+    undo(1)  # Takes back the last looks(), which renamed the timeline.
+    undo(1)  # As zoom_clip promises.
+    same(looks(), "1.00, 1.00, 1.00, 1.00")
+    refused(lambda: live.zoom(None, 7), "nothing to set back")
+    server.zoom_clip(1.5, clip="middle")
+    server.zoom_clip(1.2, seconds=7)  # Closer still, from how it looks now.
+    server.zoom_clip(2, clip=1, video_track=2)
+    same(looks(), "1.00, 1.80, 1.00, 2.00")
+    same(layout(), places)
+    require_test_project()
+
+    # A zoomed clip that is cut must go back as two pieces, the second with a new id.
+    live.cut(8)
+    server.zoom_clip(seconds=9, set_back=True)
+    same(looks(), "1.00, 1.80, 1.00, 1.00, 2.00")
+    server.zoom_clip(seconds=7, set_back=True)
+    same(looks(), "1.00, 1.00, 1.00, 1.00, 2.00")
+    refused(lambda: live.zoom(None, 7), "nothing to set back")
+
+    # A clip that was already zoomed and moved by hand grows around the middle of the frame, and goes back to that.
+    run("""
+        local clip = project:GetCurrentTimeline():GetItemListInTrack("video", 1)[1]
+        clip:SetProperty("ZoomX", 2) clip:SetProperty("Pan", 100) clip:SetProperty("Tilt", -40)
+    """)
+    server.zoom_clip(1.5, clip=1)
+    grown, by_hand = ("%s, 1.00, 1.00, 1.00, 2.00" % first for first in ("3.00 at 150 -60", "2.00 at 100 -40"))
+    same(looks(), grown)
+    undo(1)  # The last looks().
+    undo(3)  # Zoom, and each direction it had been moved.
+    same(looks(), by_hand)
+    server.zoom_clip(1.5, clip=1)
+    same(looks(), grown)
+    server.zoom_clip(clip=1, set_back=True)
+    same(looks(), by_hand)
+
+    refused(lambda: live.zoom(2, 60), "has no clip")
+    for _ in range(2):
+        live.zoom(7, clip=-1)
+    refused(lambda: live.zoom(7, clip=-1), "closer than")
+    same(looks(), "2.00 at 100 -40, 1.00, 1.00, 49.00, 2.00")
+    run('project:GetCurrentTimeline():SetTrackLock("video", 1, true)')
+    refused(lambda: live.zoom(2, 1), "is locked")
+
+    video = str(MEDIA / "test clip 1.mp4")
+    require_test_project()
+    build.build(
+        f"zooms {time.monotonic_ns()}",
+        [{"path": video, "start_frame": 0, "frames": 48, "move": {"zoom": 2}}],
+        [{"text": "TITLE", "start_frame": 48, "frames": 24, "font": "Arial", "style": "Bold", "size": 0.1}], fps=FPS,
+    )
+    refused(lambda: live.zoom(1.2, 1), "moves while")
+    refused(lambda: live.zoom(1.2, 2.5), "a title")
+
+
 def check_delete_by_place() -> None:
     build_timeline()
     add_overlay_and_music()
@@ -613,7 +694,8 @@ def check_still_picture() -> None:
     assert 45 < frames[0] < 85 and frames[30] > frames[0] + 50 and frames[47] < 45, list(frames)
 
 
-CHECKS = [check_cut, check_cut_to_beat, check_delete, check_delete_by_place, check_delete_stretch, check_trim, check_build, check_still_picture]
+CHECKS = [check_cut, check_cut_to_beat, check_delete, check_delete_by_place, check_delete_stretch, check_trim, check_zoom,
+          check_build, check_still_picture]
 if "--local" in sys.argv:
     CHECKS = [check_local_model]
 

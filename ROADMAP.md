@@ -10,7 +10,6 @@ ask for by voice and see happen. Tests come with a feature, never as an item of 
 
 Edits on the open timeline, by voice:
 
-- [ ] Punch in on a clip (zoom), and set it back.
 - [ ] Add a title at a time, then word by word on the beat.
 - [ ] Undo the last voice edit.
 - [ ] 50% slow motion on a clip.
@@ -19,6 +18,7 @@ Edits on the open timeline, by voice:
 
 ## Ideas
 
+- Punch in toward a side or a point, such as a face, not only the middle of the frame.
 - Find where the song starts on the open timeline, so cutting to the beat need not ask.
 - Say what is on the timeline: clips, times and tracks, so "the third clip" works.
 - Move a clip, or swap two clips.
@@ -30,6 +30,7 @@ Edits on the open timeline, by voice:
 
 ## Done
 
+- [x] Punch in on a clip, and set it back (`zoom_clip`).
 - [x] Cut the open timeline to the beat, all cuts in one go (`cut_timeline_to_beat`).
 - [x] Comic-book art from a moment of a video, to flash over the shot (`make_comic_picture`).
 - [x] Tilt, crop, fades, black and white, and film grain in `build_edit`.
