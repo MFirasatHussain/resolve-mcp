@@ -3,6 +3,21 @@
 Newest first. Each run adds: what changed, why it was chosen, how it was tested, what
 is not proven, and anything to try by hand.
 
+## 2026-12-30: Titles by voice (`add_titles`)
+
+- **Changed:** new tool `add_titles`. It puts one or more titles over the picture in the open timeline, at the top, center
+  or bottom, in any size and color. Nothing else moves. They go on a free track above the picture, or on a new one.
+- **You can say:** "add a title that says HELLO at 5 seconds for 3 seconds", or "put GO, NOW, FAST on the beat of" and the
+  song's file, then yes to the suggestion.
+- **Why:** first item under Next. Started on 2026-12-29, paused because Firasat needed the computer, and finished in this run.
+- **Tested in the real Resolve:** one title longer than 5 seconds, several words including two under a second, text, size,
+  height and color read back, a new track, undo, a marked range and locked tracks staying as they were, a title cut short
+  at the end of the timeline, removing one, and refusals. Exported wide and tall frames were looked at.
+- **Fixed on the way:** a long caption at the top ran off a wide frame. More lines now grow toward the middle.
+- **Good to know:** undo takes two Ctrl+Z for each title, three for one shorter than a second, plus one for a new track.
+- **Not proven:** a real song from `suggest_cuts` to titles in one go (the check uses known times), spoken requests,
+  letters other than plain English ones, very long captions, and big projects. The small local model cannot use this tool.
+
 ## 2026-12-29: Punch in on a clip, and set it back
 
 - **Changed:** new tool `zoom_clip`. It makes one clip in the open timeline closer or wider at once, around the middle of

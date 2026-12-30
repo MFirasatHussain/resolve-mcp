@@ -10,7 +10,6 @@ ask for by voice and see happen. Tests come with a feature, never as an item of 
 
 Edits on the open timeline, by voice:
 
-- [ ] Add a title at a time, then word by word on the beat.
 - [ ] Undo the last voice edit.
 - [ ] 50% slow motion on a clip.
 - [ ] Logo drop at a time.
@@ -22,6 +21,7 @@ Edits on the open timeline, by voice:
 - Find where the song starts on the open timeline, so cutting to the beat need not ask.
 - Say what is on the timeline: clips, times and tracks, so "the third clip" works.
 - Move a clip, or swap two clips.
+- Other fonts, fades and pops for `add_titles`.
 - `preview_cuts`: a small, rough MP4 of the clips cut to the song.
 - Color looks (LUTs) and more transitions in `build_edit`.
 - Lighter copies of heavy 4K clips, made by `build_edit` itself. Ten of them at once crashed Resolve.
@@ -30,6 +30,7 @@ Edits on the open timeline, by voice:
 
 ## Done
 
+- [x] Titles at a time, or word by word on the beat (`add_titles`).
 - [x] Punch in on a clip, and set it back (`zoom_clip`).
 - [x] Cut the open timeline to the beat, all cuts in one go (`cut_timeline_to_beat`).
 - [x] Comic-book art from a moment of a video, to flash over the shot (`make_comic_picture`).

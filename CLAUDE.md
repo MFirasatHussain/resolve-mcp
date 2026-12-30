@@ -47,6 +47,10 @@ Resolve, or 30 if a test project is already open. Exit code 3 means the user has
   on clips with a changed speed. Pan and Tilt count from the picture as it fits in the frame, not from the frame.
   Scripts cannot see keyframes: on a clip with a moving zoom, SetProperty says it worked but the picture stays
   the same. An exported .otio timeline does list them. Menu scripts cannot read files, only see that one exists.
+  Inserting a title pushes clips along, and puts it in the marked In/Out range if there is one. A range marked past
+  the end gives it that exact length, also over 5 seconds, which trimming cannot. A locked track can stop the insert.
+  Text+ centers all its lines on one point, so more lines grow both ways. `bmd.createdir` does not exist.
+  Do not edit `edit.lua` while `live_check.py` runs: it is read for every edit.
   Generated video needs `-pix_fmt yuv420p`, or Resolve imports only its sound.
 
 ## Safety

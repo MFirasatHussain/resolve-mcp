@@ -10,6 +10,7 @@ import json
 import re
 import sys
 import tempfile
+import textwrap
 import threading
 import time
 from ctypes import wintypes
@@ -64,10 +65,19 @@ ZOOM_REASONS = {
     16: "Nothing was changed: could not check whether that clip already has a moving zoom",
 }
 
+TITLE_REASONS = {
+    **REASONS,
+    5: "Nothing was changed: the timeline ends before one of those titles would start",
+    9: "Resolve did not add the titles as expected, so they were taken out again. Check the timeline before trying again",
+    13: "Nothing was changed: one of those titles would last less than one frame",
+}
+
 # What Resolve calls the settings a zoom changes, in an exported timeline.
 MOVES = {"transformationZoomX", "transformationZoomY", "transformationPan", "transformationTilt"}
 
 MOST_CUTS = 60  # In one edit. Claude waits for the answer, so it cannot take minutes.
+MOST_TITLES = 40  # In one edit.
+HEIGHTS = {"top": 0.8, "center": 0.5, "bottom": 0.2}  # Of the text, from the frame's bottom. More lines grow inward.
 MIDDLES = ("middle", "earlier middle", "later middle")
 
 comtypes.client.GetModule("UIAutomationCore.dll")
@@ -249,6 +259,48 @@ def zoom(
         )
 
 
+def titles(
+    words: list[tuple[str, float, float | None]], place: str = "center", size: float = 0.1, color: str = "#FFFFFF",
+) -> tuple[str, int | None]:
+    """Add titles over everything in the open timeline, as one edit. Returns the project's name and their track.
+
+    Each is a text, when it starts and how long it stays, in seconds. Without a length it stays
+    until the next one, or 2 seconds if it is the last.
+    """
+    if not 1 <= len(words) <= MOST_TITLES:
+        raise ValueError(f"Give between 1 and {MOST_TITLES} titles")
+    if place not in HEIGHTS:
+        raise ValueError('Titles can go at the "top", "center" or "bottom"')
+    if not 0.01 <= size <= 1:
+        raise ValueError("The size must be between 0.01 and 1. 0.1 suits a caption")
+    if not re.fullmatch("#[0-9a-fA-F]{6}", color):
+        raise ValueError("Give the color written like #1E9A3C")
+    words = sorted(words, key=lambda word: word[1])
+    parts = []
+    for index, (text, start, length) in enumerate(words):
+        following = words[index + 1][1] if index + 1 < len(words) else None
+        end = start + length if length is not None else following if following is not None else start + 2
+        if not text.strip():
+            raise ValueError("A title needs some text")
+        if not 0 <= start < end < float("inf"):
+            raise ValueError(f'"{text}" must start at 0 seconds or later and stay for a while')
+        if following is not None and end > following + 0.0005:
+            raise ValueError(f'"{text}" would still be there when "{words[index + 1][0]}" starts. Make it shorter')
+        parts.append(f"{{{json.dumps(wrap(text, size), ensure_ascii=False)}, {float(start)!r}, {float(end)!r}}}")
+    red, green, blue = (int(color[at:at + 2], 16) / 255 for at in (1, 3, 5))
+    look = f"size = {float(size)!r}, height = {HEIGHTS[place]}, color = {{{red:.4f}, {green:.4f}, {blue:.4f}}}"
+    with tempfile.TemporaryDirectory(prefix="resolve-mcp ") as folder:
+        project = edit("titles", 0, 1, folder=Path(folder), titles=f"{{{look}, {', '.join(parts)}}}", patience=5 + 3 * len(parts))
+        return project, next((int(file.stem) for file in Path(folder).glob("*.otio")), None)
+
+
+def wrap(text: str, size: float) -> str:
+    """Break lines that would run past the sides of the frame. A single long word is left whole."""
+    width = max(1, int(2 / size))
+    lines = [textwrap.wrap(line, width, break_long_words=False, break_on_hyphens=False) for line in text.strip().splitlines()]
+    return "\n".join("\n".join(line) for line in lines)
+
+
 def answer_moves(folder: Path) -> None:
     """Tell the zoom script whether its clip can be zoomed, from the timeline it exported here."""
     try:
@@ -286,7 +338,7 @@ def check_place(seconds: float | None, clip: int | str | None) -> None:
 def edit(
     action: str, seconds: float, track: int, close_gap: bool = False, clip: int | str | None = None,
     remove: float | None = None, until: float | None = None, times: list[float] | None = None,
-    closer: float | None = None, folder: Path | None = None,
+    closer: float | None = None, folder: Path | None = None, titles: str | None = None, patience: float = 5,
 ) -> str:
     """Run one edit in Resolve and return the name of its project."""
     if track < 1:
@@ -300,10 +352,11 @@ def edit(
         "TIMES": "nil" if times is None else "{" + ", ".join(repr(float(time)) for time in times) + "}",
         "CLOSER": "nil" if closer is None else repr(float(closer)),
         "FOLDER": "nil" if folder is None else json.dumps(folder.as_posix(), ensure_ascii=False),
+        "TITLES": titles or "nil",  # Last, because the text in it can be anything.
     }
     try:
-        reasons = ZOOM_REASONS if action.startswith("zoom") else REASONS
-        return run_script(TEMPLATE.read_text(encoding="utf-8"), values, reasons=reasons, folder=folder)
+        reasons = ZOOM_REASONS if action.startswith("zoom") else TITLE_REASONS if titles else REASONS
+        return run_script(TEMPLATE.read_text(encoding="utf-8"), values, reasons=reasons, folder=folder, patience=patience)
     except ValueError as error:
         when = f"{seconds:g} seconds" if times is None else "one or more of those times"
         if times and str(error) == REASONS[6]:  # Only refused if there is nothing left to cut.
@@ -313,13 +366,13 @@ def edit(
 
 def run_script(
     script: str, values: dict[str, str], finish_seconds: float | None = None, reasons: dict[int, str] = REASONS,
-    folder: Path | None = None,
+    folder: Path | None = None, patience: float = 5,
 ) -> str:
     """Run a script in Resolve with these values filled in, and return the open project's name.
 
     With finish_seconds, wait that long for the end alone. Such a script may open
     another project, so it cannot always show that it started. With a folder, a script that is
-    ready waits for answer_moves, not for a cut.
+    ready waits for answer_moves, not for a cut. patience is how many seconds its first step may take.
     """
     for name, value in values.items():
         script = script.replace(f"--[[{name}]]", value)
@@ -339,7 +392,7 @@ def run_script(
             # Clicking the menu item by hand should not repeat the last edit.
             SCRIPT.write_text(IDLE, encoding="utf-8")
         if not finish_seconds:
-            status = wait_for(resolve, {READY, DONE, *REASONS}, 5)
+            status = wait_for(resolve, {READY, DONE, *REASONS}, patience)
         while status in (READY, READY_AGAIN):  # Once for each cut.
             if folder:
                 answer_moves(folder)

@@ -185,6 +185,44 @@ def check_zoom() -> None:
                 raise AssertionError(f"Expected a refusal: {arguments}")
 
 
+def check_titles() -> None:
+    fake = FakeResolve([None, live.RUNNING, live.DONE], [])
+    press = fake.press
+
+    def press_and_name_track(*path: str) -> None:
+        press(*path)
+        if path == MENU_SCRIPT:
+            folder = re.search(r'local FOLDER = "(.+)"', fake.script_when_run)[1]
+            (Path(folder) / "3.otio").touch()
+
+    fake.press = press_and_name_track
+    # Out of order, with quotes, a placeholder of the script and a brace in the text.
+    words = [('"{hi}" --[[CLIP]]', 4, 1.5), ("ONE", 1, None), ("a rather long line of words", 2, None), ("LAST", 6, None)]
+    assert run_edit(fake, lambda: live.titles(words, "bottom", 0.1, "#FF0080")) == (("My Project", 3), None)
+    assert fake.pressed == [STOP, MENU_SCRIPT], "titles must not press Razor"
+    assert (
+        'local TITLES = {size = 0.1, height = 0.2, color = {1.0000, 0.0000, 0.5020}, {"ONE", 1.0, 2.0}, '
+        '{"a rather long line\\nof words", 2.0, 4.0}, {"\\"{hi}\\" --[[CLIP]]", 4.0, 5.5}, {"LAST", 6.0, 8.0}}\n'
+    ) in fake.script_when_run, fake.script_when_run
+    for status, expected in {5: "ends before", 13: "less than one frame", 9: "taken out again", 8: "drop-frame"}.items():
+        fake = FakeResolve([live.RUNNING, status], [])
+        assert expected in run_edit(fake, lambda: live.titles([("A", 1, 1)]))[1]
+    good, nan = [("A", 1, 1)], float("nan")
+    for arguments, reason in [
+        (([],), "between 1 and 40"), ((good * 41,), "between 1 and 40"), ((good, "left"), '"top"'), ((good, "top", 0), "size"),
+        ((good, "top", nan), "size"), ((good, "top", 0.1, "red"), "color"), (([(" ", 1, 1)],), "some text"),
+        (([("A", -1, 1)],), "0 seconds or later"), (([("A", 1, 0)],), "stay for a while"), (([("A", nan, 1)],), "stay for a while"),
+        (([("A", 1, 2), ("B", 2, 1)],), "still be there"), (([("A", 1, None), ("B", 1, 1)],), "stay for a while"),
+    ]:
+        with patch.object(live, "Resolve", side_effect=AssertionError("reached Resolve")):
+            try:
+                live.titles(*arguments)
+            except ValueError as error:
+                assert reason in str(error), error
+            else:
+                raise AssertionError(f"Expected a refusal: {arguments}")
+
+
 def check_moving_clips_are_found() -> None:
     """Every answer to the zoom script, from exported timelines."""
     def clip(**keys: dict) -> dict:
@@ -295,6 +333,7 @@ def check_numbers_match_lua() -> None:
         "TOO_FEW": 11, "TWO_MIDDLES": 12, "NOT_AT_CUTS": 15, "REVERSED": 16, "HOLE_INSIDE": 17, "BAD_TRIM": 13, "UNEVEN": 14,
         "READY_AGAIN": live.READY_AGAIN, "SHARED_TRACK": 22,
         "NOT_ZOOMED": 6, "TOO_FAR": 13, "NO_SOURCE": 14, "MOVING": 15, "UNKNOWN": 16,
+        "PAST_END": 5, "TOO_SHORT": 13,
     }, codes
 
 
@@ -304,6 +343,7 @@ def check_all() -> None:
     check_trim()
     check_cut_many()
     check_zoom()
+    check_titles()
     check_moving_clips_are_found()
     check_waits_for_the_script_to_end()
     check_refusals()

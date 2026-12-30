@@ -17,6 +17,7 @@ that runs only on your computer.
 | `delete_clip` | Deletes a clip from the open timeline, by time or by place, and closes the gap or leaves it |
 | `trim_clip` | Takes time off the start or end of a clip in the open timeline, and closes the gap or leaves it |
 | `zoom_clip` | Punches in on a clip in the open timeline, or sets it back to how it looked |
+| `add_titles` | Puts words over the picture in the open timeline, at a time or word by word on the beat |
 
 The first two only read the audio file. `make_timeline` saves an `.fcpxml` file in
 `timelines/`. Import it in Resolve with File > Import > Timeline.
@@ -29,6 +30,10 @@ Say "punch in on the clip at 7 seconds", "punch in on the last clip, twice as cl
 seconds", and "set that clip back" to undo the zoom later. The zoom is instant and stays for the whole clip. The
 middle of the frame stays in the middle. How the clip looked before is kept in the project, with the clip's file
 in the media pool.
+
+Say "add a title that says HELLO at 5 seconds for 3 seconds", or "put GO, NOW, FAST on the beat of" and the song's
+file. Titles go at the top, center or bottom, in any size and color, in Arial Bold. They are normal Text+ titles, so you
+can change them in Resolve. Nothing else moves: they go on a free track above the picture, or on a new one.
 
 To cut to the music, say "cut this timeline to the beat of" and the song's file, and how many cuts you want. It
 suggests cuts first and makes them after your yes. If the song does not start together with the timeline, say
@@ -72,6 +77,7 @@ Free Resolve runs Lua scripts only from its own menu. For each edit, the server:
    A trim does both: it cuts at the new edge, then removes the piece
    A zoom presses nothing: the script exports the timeline to a temporary folder, the server checks there that the
    clip has no moving zoom, which would hide a new one, and the script then sets the zoom
+   Titles press nothing either: the script makes each one after the end of the timeline and moves it to its place
 5. waits for the script to compare the result, unlock the tracks and end
 
 Closing a gap moves later clips on that clip's track and its sound's track. Music and
@@ -82,6 +88,7 @@ refused if the clip's sound does not start or end together with its picture at t
 To undo an edit in Resolve, press Ctrl+Z once, plus twice for each other track, because
 locking and unlocking those are steps too. A delete that leaves the gap needs only one.
 A zoom needs one, or up to three if the clip had been moved off-center. A trim needs one more than a cut. Cutting to the beat needs one for each new cut, plus the same two for each other track.
+Titles need two each, or three for one shorter than a second, plus one if they needed a new track.
 
 Resolve must be open with a timeline, not minimized, and with no dialog showing.
 It comes to the front for a moment. This works on Windows with Resolve's English

@@ -300,6 +300,54 @@ def zoom_clip(
     return {"project": project, **place, "video_track": video_track, **change}
 
 
+class TimedTitle(BaseModel):
+    """Words that appear on the open timeline."""
+
+    text: str
+    seconds: float = Field(description="When it appears")
+    length: float | None = Field(None, description=(
+        "Seconds it stays. Leave out to stay until the next title, or 2 seconds for the last one"
+    ))
+
+
+@server.tool()
+def add_titles(
+    titles: list[TimedTitle],
+    position: Literal["top", "center", "bottom"] = "center",
+    size: float = 0.1,
+    color: str = "#FFFFFF",
+    section_starts_at: float = 0.0,
+) -> dict[str, Any]:
+    """Add text to the timeline that is open in DaVinci Resolve right now, over the picture.
+
+    Use this when the user asks for a title, caption, text or words at a time. seconds counts from
+    the start of the timeline, so "1 minute 5 seconds" is 65. "A title that says HELLO at 5 seconds
+    for 3 seconds" is one title. Several titles in one call share their look and may not overlap.
+
+    For words one by one on the beat, give one title per word, without a length. First call
+    suggest_cuts on the song's file for the section, with one more clip than there are words. Show the
+    user which word lands where and get a yes. Then use its edit_seconds as the seconds, and give
+    where that section starts on the timeline as section_starts_at, which is added to every time.
+    If you do not know where the song starts on the timeline, ask, because this cannot see it.
+
+    size 0.1 suits a caption, and 0.3 a single short word that should fill much of the frame. Long
+    text breaks into lines by itself. The font is Arial Bold. color is written like #FFCC00.
+
+    Nothing else on the timeline moves. The titles go on the lowest video track that is above the
+    picture there, or on a new one. The result says which. To remove one, use delete_clip with that
+    video_track and close_gap false. A title that would run past the end of the timeline stops there.
+    It takes about a second per title, and the user should not use Resolve meanwhile. To undo it, press
+    Ctrl+Z in Resolve twice for each title, or three times for one shorter than a second, plus once if
+    it needed a new track.
+    """
+    try:
+        words = [(title.text, title.seconds + section_starts_at, title.length) for title in titles]
+        project, track = live.titles(words, position, size, color)
+    except ValueError as error:
+        raise ToolError(str(error)) from error
+    return {"project": project, "titles": len(titles), "video_track": track}
+
+
 class Move(BaseModel):
     """A zoom or pan that happens while the clip plays. Leave out what should not change."""
 

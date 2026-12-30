@@ -1,5 +1,5 @@
 -- Makes one edit in the open timeline: ACTION is "cut", "cuts", "delete", "trim start",
--- "trim end", "zoom" or "zoom back". live.py fills in the values below and runs this from Workspace > Scripts.
+-- "trim end", "zoom", "zoom back" or "titles". live.py fills in the values below and runs this from Workspace > Scripts.
 -- For a cut or a trim it then presses Timeline > Razor when told to.
 --
 -- Menu scripts cannot send text back. So each step is shown as a very short
@@ -26,6 +26,9 @@ local READY_AGAIN, SHARED_TRACK = 21, 22
 local CLOSER = --[[CLOSER]]
 -- An empty folder where this script and live.py leave files for each other during a zoom.
 local FOLDER = --[[FOLDER]]
+-- For "titles": {text, first second, end second} for each, plus the size, height and color they share.
+local TITLES = --[[TITLES]]
+local PAST_END, TOO_SHORT = 5, 13
 local NOT_ZOOMED, TOO_FAR, NO_SOURCE, MOVING, UNKNOWN = 6, 13, 14, 15, 16
 
 local project = resolve:GetProjectManager():GetCurrentProject()
@@ -313,6 +316,96 @@ local function zoom(clip)
     return DONE
 end
 
+-- Where every clip on every track is, apart from these new ones.
+local function whole_layout(new)
+    local tracks, ours = {}, {}
+    for _, kind in ipairs({"video", "audio", "subtitle"}) do
+        for index = 1, timeline:GetTrackCount(kind) do tracks[kind .. index] = {kind, index} end
+    end
+    for _, title in ipairs(new) do ours[title:GetUniqueId()] = true end
+    return layout(tracks, ours, math.huge, 0)
+end
+
+-- The lowest video track that is free at these times, with nothing above it then. It may be one more than there are.
+local function track_on_top(spots)
+    local count, top = timeline:GetTrackCount("video"), 1
+    for index = 1, count do
+        for _, item in ipairs(timeline:GetItemListInTrack("video", index) or {}) do
+            for _, spot in ipairs(spots) do
+                if item:GetStart() < spot[2] and item:GetEnd() > spot[1] then top = index + 1 end
+            end
+        end
+    end
+    while top <= count and (timeline:GetIsTrackLocked("video", top) or not timeline:GetIsTrackEnabled("video", top)) do
+        top = top + 1
+    end
+    return top
+end
+
+-- Resolve can only insert a title at the playhead, where it pushes other clips along. So each one
+-- is made after the end of everything, and then moved to its place. A marked range gives it its
+-- length, because it cannot be stretched past 5 seconds afterwards. Below a second, live.py would
+-- read that range as a status, so a short title is trimmed instead.
+local function make_title(title, spot, track, fps, made)
+    local after, length = timeline:GetEndFrame() - timeline:GetStartFrame() + fps, spot[2] - spot[1]
+    timeline:ClearMarkInOut()  -- Or Resolve would put it in the range that is marked now.
+    if not move_playhead(after, fps) then return false end
+    if length >= fps then timeline:SetMarkInOut(after, after + length - 1) end
+    local item = timeline:InsertFusionTitleIntoTimeline("Text+")
+    if not item then return false end
+    made[#made + 1] = item
+    if item:GetDuration() > length then item:SetRightOffset(item:GetRightOffset() + item:GetDuration() - length) end
+    local tool = item:GetFusionCompByIndex(1):FindTool("Template")
+    tool.StyledText, tool.Font, tool.Style, tool.Size = title[1], "Arial", "Bold", TITLES.size
+    -- Text+ centers all lines on one point. So at the top, further lines must push it down, and at the bottom up.
+    local settings, _, breaks = timeline:GetSettings(), title[1]:gsub("\n", "")
+    local line = 0.8 * TITLES.size * settings.timelineResolutionWidth / settings.timelineResolutionHeight
+    local inward = TITLES.height > 0.5 and -1 or TITLES.height < 0.5 and 1 or 0
+    tool.Center = {0.5, TITLES.height + inward * breaks * line / 2}
+    tool.Red1, tool.Green1, tool.Blue1 = unpack(TITLES.color)
+    timeline:MoveItems({item}, {trackIndex = track, startFrame = spot[1]})
+    local place = item:GetTrackTypeAndIndex()
+    return place[2] == track and item:GetStart() == spot[1] and item:GetEnd() == spot[2]
+end
+
+local function add_titles(fps)
+    -- Titles go with music, which plays in real seconds, and 29.97 frames per second is not quite 30.
+    local rate, zero = tonumber(timeline:GetSettings().timelineFrameRate), timeline:GetStartFrame()
+    local last, spots = timeline:GetEndFrame(), {}
+    for index, title in ipairs(TITLES) do
+        local from = zero + math.floor(title[2] * rate + 0.5)
+        local to = math.min(zero + math.floor(title[3] * rate + 0.5), last)
+        if from >= last then return PAST_END end
+        if to <= from then return TOO_SHORT end
+        spots[index] = {from, to}
+    end
+    local track, before, made = track_on_top(spots), whole_layout({}), {}
+    if track > timeline:GetTrackCount("video") and not timeline:AddTrack("video") then return FAILED end
+    -- A locked track can keep Resolve from inserting a title at all. Nothing on it moves.
+    local user_locked = {}
+    for index = 1, timeline:GetTrackCount("video") do
+        if timeline:GetIsTrackLocked("video", index) then
+            user_locked[#user_locked + 1] = index
+            timeline:SetTrackLock("video", index, false)
+        end
+    end
+    local ok, fine = pcall(function()
+        for index, title in ipairs(TITLES) do
+            if not make_title(title, spots[index], track, fps, made) then return false end
+        end
+        return whole_layout(made) == before
+    end)
+    if not (ok and fine) then
+        if #made > 0 then timeline:DeleteClips(made, false) end
+    end
+    for _, index in ipairs(user_locked) do timeline:SetTrackLock("video", index, true) end
+    if not (ok and fine) then return FAILED end
+    move_playhead(spots[1][1] - zero, fps)  -- So the user sees the first one.
+    -- The name tells live.py the track. Scripts cannot write other files.
+    timeline:Export(FOLDER .. "/" .. track .. ".otio", resolve.EXPORT_OTIO, resolve.EXPORT_NONE)
+    return DONE
+end
+
 local function edit()
     local first = timeline:GetStartTimecode()
     -- Drop-frame timecode skips numbers, so the sums below would be wrong.
@@ -321,6 +414,7 @@ local function edit()
     local offset = math.floor(SECONDS * fps + 0.5)
     local cut = timeline:GetStartFrame() + offset
 
+    if TITLES then return add_titles(fps) end
     if timeline:GetIsTrackLocked("video", TRACK) then return LOCKED end
     if TIMES then return cut_all(fps) end
     if CLIP then

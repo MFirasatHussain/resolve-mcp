@@ -527,6 +527,87 @@ def check_zoom() -> None:
     refused(lambda: live.zoom(1.2, 2.5), "a title")
 
 
+def check_titles() -> None:
+    # Wide, because more lines of text run off a wide frame first. The check before this may have made it tall.
+    run("""
+        project:SetSetting("timelineResolutionWidth", "1920")
+        project:SetSetting("timelineResolutionHeight", "1080")
+    """)
+    build_timeline()
+    add_overlay_and_music()
+    full = "0-144 144-288 288-432"
+    places = {"V1": full, "A1": full, "V2": "250-350", "A2": "100-240"}
+
+    def now(**titles: str) -> None:
+        same(layout(), {**places, **titles})
+        require_test_project()
+
+    def texts(track: int) -> str:
+        found = run(f"""
+            local parts = {{}}
+            for _, clip in ipairs(project:GetCurrentTimeline():GetItemListInTrack("video", {track})) do
+                local comp = clip:GetFusionCompByIndex(1)
+                local tool = comp and comp:FindTool("Template")
+                if tool then
+                    parts[#parts + 1] = string.format("%s %.2f %.2f %.1f", tool.StyledText[0], tool.Size[0], tool.Center[0][2], tool.Blue1[0])
+                end
+            end
+            report(table.concat(parts, ", "))
+        """)
+        require_test_project()
+        return found
+
+    def add(*titles: tuple, **look) -> int:
+        keys = ("text", "seconds", "length")
+        return server.add_titles([server.TimedTitle(**dict(zip(keys, title))) for title in titles], **look)["video_track"]
+
+    now()
+    # Over the clip on V1 only, so V2 is free there. Longer than the 5 seconds Resolve gives a title.
+    same(add(("HELLO", 1, 7)), 2)
+    now(V2="24-192 250-350")
+    same(texts(2), "HELLO 0.10 0.50 1.0")
+    undo(2)  # The last layout() and texts(), which renamed the timeline.
+    undo(2)  # Two for each title that stays a second or longer.
+    now()
+
+    # Word by word on known beats, over the overlay too, so on a new track. Two are shorter than a second.
+    def beat_words() -> None:
+        same(add(("GO", 0.5), ("NOW", 1.25, 2), ("FAST", 9, 0.25), section_starts_at=2, size=0.3, position="bottom", color="#FFCC00"), 3)
+        now(V3="60-78 78-126 264-270")
+
+    beat_words()
+    undo(1)  # The last layout().
+    undo(9)  # Three for each of the two short titles, two for the other, and one for the new track.
+    now()
+    beat_words()
+    same(texts(3), "GO 0.30 0.20 0.0, NOW 0.30 0.20 0.0, FAST 0.30 0.20 0.0")
+
+    # The user's own range and locks must stay, and neither may move a title. The next one goes above the others.
+    run("""
+        local timeline = project:GetCurrentTimeline()
+        timeline:SetMarkInOut(10, 40)
+        timeline:SetTrackLock("video", 1, true)
+        timeline:SetTrackLock("video", 2, true)
+    """)
+    require_test_project()
+    same(add(("OVER\nIT", 3), position="top"), 4)
+    same(texts(4), "OVER_IT 0.10 0.73 1.0")  # A second line goes below the first, not off the frame.
+    same(add(("END", 17)), 3)  # Two seconds would run past the end, so it stops there.
+    locked = {"V1x": full, "A1": full, "V2x": "250-350", "A2": "100-240", "V3": "60-78 78-126 264-270 408-432", "V4": "72-120"}
+    same(layout(), locked)
+    same(run("""
+        local range = project:GetCurrentTimeline():GetMarkInOut().video
+        report(range["in"] .. " " .. range["out"])
+    """), "10 40")
+    refused(lambda: live.titles([("A", 1, 1), ("LATE", 18, 1)]), "ends before")
+    refused(lambda: live.titles([("A", 1, 0.01)]), "less than one frame")
+    same(layout(), locked)
+    run('project:GetCurrentTimeline():SetTrackLock("video", 2, false)')
+    require_test_project()
+    live.delete(3.5, 3, close_gap=False)  # As add_titles says to take one out.
+    same(layout(), {**{name: at for name, at in locked.items() if name != "V2x"}, "V2": "250-350", "V3": "60-78 264-270 408-432"})
+
+
 def check_delete_by_place() -> None:
     build_timeline()
     add_overlay_and_music()
@@ -695,7 +776,7 @@ def check_still_picture() -> None:
 
 
 CHECKS = [check_cut, check_cut_to_beat, check_delete, check_delete_by_place, check_delete_stretch, check_trim, check_zoom,
-          check_build, check_still_picture]
+          check_titles, check_build, check_still_picture]
 if "--local" in sys.argv:
     CHECKS = [check_local_model]
 
