@@ -18,6 +18,7 @@ that runs only on your computer.
 | `trim_clip` | Takes time off the start or end of a clip in the open timeline, and closes the gap or leaves it |
 | `zoom_clip` | Punches in on a clip in the open timeline, or sets it back to how it looked |
 | `add_titles` | Puts words over the picture in the open timeline, at a time or word by word on the beat |
+| `undo_edit` | Takes back the last of these edits to the open timeline, whole, and then the one before it |
 
 The first two only read the audio file. `make_timeline` saves an `.fcpxml` file in
 `timelines/`. Import it in Resolve with File > Import > Timeline.
@@ -38,6 +39,10 @@ can change them in Resolve. Nothing else moves: they go on a free track above th
 To cut to the music, say "cut this timeline to the beat of" and the song's file, and how many cuts you want. It
 suggests cuts first and makes them after your yes. If the song does not start together with the timeline, say
 where it starts. The cuts fall on the nearest frame to each hit, and the music itself stays whole.
+
+Say "undo that" to take back the last edit, and again for the one before it. It takes back everything the edit did, so
+12 cuts to the beat go at once. It only knows edits made since the server started, and if anything else was done in
+Resolve since then, it changes nothing and says so, because that would be lost too.
 
 A place is the first, second, last or middle clip, or a clip's number on the track. With
 an even number of clips, two share the middle, so nothing changes and it asks which one.
@@ -85,7 +90,10 @@ overlays on other tracks stay where they are. If the clip's sound runs past its 
 closing the gap is refused, because Resolve would cut into the neighboring clips. A trim is
 refused if the clip's sound does not start or end together with its picture at that edge.
 
-To undo an edit in Resolve, press Ctrl+Z once, plus twice for each other track, because
+`undo_edit` presses Edit > Undo until the timeline is as it was before the edit. The script keeps how the timeline looked
+before and after each edit, until Resolve closes, and the server compares Edit > History to see that nothing came after it.
+
+To undo an edit in Resolve by hand, press Ctrl+Z once, plus twice for each other track, because
 locking and unlocking those are steps too. A delete that leaves the gap needs only one.
 A zoom needs one, or up to three if the clip had been moved off-center. A trim needs one more than a cut. Cutting to the beat needs one for each new cut, plus the same two for each other track.
 Titles need two each, or three for one shorter than a second, plus one if they needed a new track.

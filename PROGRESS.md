@@ -3,6 +3,28 @@
 Newest first. Each run adds: what changed, why it was chosen, how it was tested, what
 is not proven, and anything to try by hand.
 
+## 2026-12-30: Undo by voice (`undo_edit`)
+
+- **Changed:** new tool `undo_edit`. It takes back the last edit made with these tools on the open timeline, with everything
+  that edit did, and then the one before it. Until now that took up to dozens of Ctrl+Z, counted by hand.
+- **You can say:** "undo that", "take that back", and again for the edit before it.
+- **Why:** first item under Next.
+- **Tested in the real Resolve:** a cut, cuts to the beat, a delete, a trim, a zoom and titles, each taken back whole with
+  clips, sound, zooms and tracks as before. Also several in a row, a new edit after an undo, 22 cuts at once, tracks the user had
+  locked, a cut or an added track from before the edit staying, and a refusal after another change.
+- **Refused on purpose:** undoing when anything else was done in Resolve since, because that would be lost too.
+- **Fixed on the way:** the first version could have pressed Undo once too often. Resolve brings a deleted clip back in
+  parts, picture first, which looked like two steps. It now waits until nothing changes, and for edits of up to 5 cuts or titles
+  never presses more often than the steps that Edit > History shows for it. For more at once, only the waiting protects.
+- **Good to know:** a refused edit can still lock and unlock tracks, which counts as a change, so the edit before it cannot
+  be undone here then. Each edit now also opens the Edit > History menu for a moment, before and after.
+- **Test runs:** the first `live_check.py` started while someone was using the computer, because the waiting script here
+  gave up waiting and ran it anyway. It failed at the titles, which passed later with nobody there, so this was most
+  likely interference. Only the test project was touched. Later runs started only after 10 minutes without input.
+  One of them stopped when someone came back and minimized Resolve. The last one, with nobody there, passed every check.
+- **Not proven:** spoken requests, big projects, and undoing after switching to another timeline and back. The window
+  without Claude (`voice_app.py`) cannot undo yet.
+
 ## 2026-12-30: Titles by voice (`add_titles`)
 
 - **Changed:** new tool `add_titles`. It puts one or more titles over the picture in the open timeline, at the top, center

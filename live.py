@@ -5,6 +5,7 @@ into a script there and presses the menu item through Windows accessibility,
 the same way a screen reader does. No MCP code in here.
 """
 
+import contextlib
 import ctypes
 import json
 import re
@@ -13,6 +14,7 @@ import tempfile
 import textwrap
 import threading
 import time
+import uuid
 from ctypes import wintypes
 from pathlib import Path
 
@@ -28,6 +30,8 @@ IDLE = "-- resolve-mcp writes each edit here just before running it.\n"
 
 # What the script can show. The numbers match those in edit.lua.
 RUNNING, READY, DONE, READY_AGAIN = 2, 3, 4, 21
+STEP, STEP_AGAIN = 23, 1  # For an undo.
+REQUESTS = {READY, READY_AGAIN, STEP, STEP_AGAIN}
 SETTLE_SECONDS = 0.3  # How long a script may take to end after its last visible step.
 REASONS = {
     5: "Nothing was changed: video track {track} has no clip at {when}",
@@ -54,6 +58,11 @@ REASONS = {
         "in the wrong place. Make these cuts one at a time",
 }
 
+CHANGED = (
+    "Nothing was undone: the timeline was changed in another way since the last edit made here, and that would be "
+    "lost too. Use Ctrl+Z in Resolve instead"
+)
+
 # A zoom shares these numbers with refusals of other edits, because a number must stay below 24.
 ZOOM_REASONS = {
     **REASONS,
@@ -72,6 +81,15 @@ TITLE_REASONS = {
     13: "Nothing was changed: one of those titles would last less than one frame",
 }
 
+UNDO_REASONS = {
+    **REASONS,
+    5: "Nothing was undone: another timeline is open than the one with the last edit",
+    6: "Nothing was undone: Resolve no longer remembers the last edit, such as after a restart",
+    9: "Resolve did not take the edit back as expected. Check the timeline, and Edit > History in Resolve, before "
+       "trying again",
+    11: CHANGED,
+}
+
 # What Resolve calls the settings a zoom changes, in an exported timeline.
 MOVES = {"transformationZoomX", "transformationZoomY", "transformationPan", "transformationTilt"}
 
@@ -85,7 +103,11 @@ from comtypes.gen import UIAutomationClient as uia  # noqa: E402
 
 user32 = ctypes.WinDLL("user32")
 user32.GetForegroundWindow.restype = wintypes.HWND
-one_at_a_time = threading.Lock()
+one_at_a_time = threading.RLock()
+
+# The edits that can still be undone, oldest first: what the script keeps each one's timeline under,
+# what it was, Resolve's undo history right after it, and how many steps it added there, if known.
+done_edits: list[tuple[str, str, list[str], int | None]] = []
 
 
 class Resolve:
@@ -130,21 +152,38 @@ class Resolve:
 
     def press(self, *path: str) -> None:
         """Press a menu item, such as press("Timeline", "Razor")."""
+        with self.opened(*path[:-1]) as menu:
+            item = self.find_item(menu, path[-1])
+            item.GetCurrentPattern(uia.UIA_InvokePatternId).QueryInterface(uia.IUIAutomationInvokePattern).Invoke()
+
+    def history(self) -> list[str]:
+        """The latest steps in Resolve's undo history, newest first. Steps that were undone stay in it."""
+        with self.opened("Edit", "History") as menu:
+            last = "Open History Window"
+            self.find_item(menu, last)  # Waits until the menu is there.
+            items = menu.FindAll(
+                uia.TreeScope_Descendants, self.where(uia.UIA_ControlTypePropertyId, uia.UIA_MenuItemControlTypeId)
+            )
+            names = [items.GetElement(index).CurrentName for index in range(items.Length)]
+            return [name for name in names if name and name != last]
+
+    @contextlib.contextmanager
+    def opened(self, *path: str):
+        """Hold a menu open, such as opened("Edit", "History")."""
         previous = user32.GetForegroundWindow()
         item = self.window.FindFirst(
             uia.TreeScope_Children, self.where(uia.UIA_ControlTypePropertyId, uia.UIA_MenuBarControlTypeId)
         )
         opened = []
         try:
-            for depth, name in enumerate(path):
+            for name in path:
                 item = self.find_item(item, name)
-                if depth < len(path) - 1:
-                    menu = item.GetCurrentPattern(uia.UIA_ExpandCollapsePatternId).QueryInterface(
-                        uia.IUIAutomationExpandCollapsePattern
-                    )
-                    menu.Expand()
-                    opened.append(menu)
-            item.GetCurrentPattern(uia.UIA_InvokePatternId).QueryInterface(uia.IUIAutomationInvokePattern).Invoke()
+                menu = item.GetCurrentPattern(uia.UIA_ExpandCollapsePatternId).QueryInterface(
+                    uia.IUIAutomationExpandCollapsePattern
+                )
+                menu.Expand()
+                opened.append(menu)
+            yield item
         finally:
             # Pressing an item this way leaves the menu open.
             for menu in reversed(opened):
@@ -209,7 +248,7 @@ def cut_many(times: list[float], track: int = 1) -> str:
         raise ValueError(f"Give between 1 and {MOST_CUTS} times to cut at")
     if not all(0 < time < float("inf") for time in times):
         raise ValueError("Every cut must be after the start of the timeline")
-    return edit("cuts", 0, track, times=sorted(times))
+    return edit("cuts", 0, track, times=sorted(times), repeats=len(times))
 
 
 def delete(
@@ -290,8 +329,66 @@ def titles(
     red, green, blue = (int(color[at:at + 2], 16) / 255 for at in (1, 3, 5))
     look = f"size = {float(size)!r}, height = {HEIGHTS[place]}, color = {{{red:.4f}, {green:.4f}, {blue:.4f}}}"
     with tempfile.TemporaryDirectory(prefix="resolve-mcp ") as folder:
-        project = edit("titles", 0, 1, folder=Path(folder), titles=f"{{{look}, {', '.join(parts)}}}", patience=5 + 3 * len(parts))
+        project = edit("titles", 0, 1, folder=Path(folder), titles=f"{{{look}, {', '.join(parts)}}}", patience=5 + 3 * len(parts),
+                       repeats=len(parts))
         return project, next((int(file.stem) for file in Path(folder).glob("*.otio")), None)
+
+
+def undo() -> tuple[str, str]:
+    """Take back the last edit made here. Returns the project's name and what the edit was.
+
+    Can be repeated for the edits before it. Refuses if anything else was changed since.
+    """
+    with one_at_a_time:
+        if not done_edits:
+            raise ValueError("There is no edit to undo. Only edits made since this server started can be undone here")
+        key, action, history, steps = done_edits[-1]
+        if Resolve().history() != history:
+            raise ValueError(CHANGED)
+        project = run_script(
+            TEMPLATE.read_text(encoding="utf-8"), script_values("undo", KEY=f'"{key}"'), reasons=UNDO_REASONS,
+            button=("Edit", "Undo"), most_presses=steps,
+        )
+        done_edits.pop()
+        if done_edits:
+            # The undone steps stay in the list, so it is not what it was after the edit before.
+            key, earlier, _, steps = done_edits.pop()
+            remember(key, earlier, steps=steps)
+        return project, action
+
+
+def remember(key: str, action: str, before: list[str] | None = None, steps: int | None = None) -> None:
+    """Keep an edit for undo. The edit itself is done, so a problem here only means it cannot be undone.
+
+    before is the undo history from before the edit, if its number of steps is to be found.
+    """
+    try:
+        after = Resolve().history()
+        done_edits.append((key, action, after, steps_between(before, after) if before else steps))
+    except (ValueError, comtypes.COMError):
+        done_edits.clear()
+
+
+def steps_between(before: list[str], after: list[str]) -> int | None:
+    """How many steps a small edit added to the undo history, or None if its latest steps do not show that for sure."""
+    # Fewer than 5 steps, or steps that all have the same name, can match by chance.
+    fits = [
+        count for count in range(1, len(after) - 4)
+        if after[count:] == before[:len(after) - count] and len(set(after[count:])) > 1
+    ]
+    return fits[0] if len(fits) == 1 else None
+
+
+def forget_if_changed() -> list[str] | None:
+    """Before a new edit, drop the earlier ones if something else was changed after them. Returns the undo history."""
+    history = None
+    try:
+        history = Resolve().history()
+    except (ValueError, comtypes.COMError):
+        pass  # A new project has none. If Resolve is not ready, the edit itself says so.
+    if done_edits and history != done_edits[-1][2]:
+        done_edits.clear()
+    return history
 
 
 def wrap(text: str, size: float) -> str:
@@ -338,25 +435,32 @@ def check_place(seconds: float | None, clip: int | str | None) -> None:
 def edit(
     action: str, seconds: float, track: int, close_gap: bool = False, clip: int | str | None = None,
     remove: float | None = None, until: float | None = None, times: list[float] | None = None,
-    closer: float | None = None, folder: Path | None = None, titles: str | None = None, patience: float = 5,
+    closer: float | None = None, folder: Path | None = None, titles: str | None = None, patience: float = 5, repeats: int = 1,
 ) -> str:
-    """Run one edit in Resolve and return the name of its project."""
+    """Run one edit in Resolve and return the name of its project. repeats is how many cuts or titles it makes."""
     if track < 1:
         raise ValueError("Video tracks are numbered from 1")
-    values = {
-        "ACTION": f'"{action}"', "SECONDS": repr(float(seconds)), "TRACK": str(int(track)),
-        "CLOSE_GAP": "true" if close_gap else "false",
-        "CLIP": "nil" if clip is None else f'"{clip}"' if clip in MIDDLES else str(clip),
-        "UNTIL": "nil" if until is None else repr(float(until)),
-        "REMOVE": "nil" if remove is None else repr(float(remove)),
-        "TIMES": "nil" if times is None else "{" + ", ".join(repr(float(time)) for time in times) + "}",
-        "CLOSER": "nil" if closer is None else repr(float(closer)),
-        "FOLDER": "nil" if folder is None else json.dumps(folder.as_posix(), ensure_ascii=False),
-        "TITLES": titles or "nil",  # Last, because the text in it can be anything.
-    }
+    key = f"resolve_mcp_{uuid.uuid4().hex}"
+    values = script_values(
+        action, KEY=f'"{key}"', SECONDS=repr(float(seconds)), TRACK=str(int(track)),
+        CLOSE_GAP="true" if close_gap else "false",
+        CLIP="nil" if clip is None else f'"{clip}"' if clip in MIDDLES else str(clip),
+        UNTIL="nil" if until is None else repr(float(until)),
+        REMOVE="nil" if remove is None else repr(float(remove)),
+        TIMES="nil" if times is None else "{" + ", ".join(repr(float(time)) for time in times) + "}",
+        CLOSER="nil" if closer is None else repr(float(closer)),
+        FOLDER="nil" if folder is None else json.dumps(folder.as_posix(), ensure_ascii=False),
+        TITLES=titles or "nil",
+    )
     try:
         reasons = ZOOM_REASONS if action.startswith("zoom") else TITLE_REASONS if titles else REASONS
-        return run_script(TEMPLATE.read_text(encoding="utf-8"), values, reasons=reasons, folder=folder, patience=patience)
+        with one_at_a_time:
+            before = forget_if_changed()
+            project = run_script(
+                TEMPLATE.read_text(encoding="utf-8"), values, reasons=reasons, folder=folder, patience=patience
+            )
+            remember(key, action, before if repeats <= 5 else None)  # More could fill the list.
+            return project
     except ValueError as error:
         when = f"{seconds:g} seconds" if times is None else "one or more of those times"
         if times and str(error) == REASONS[6]:  # Only refused if there is nothing left to cut.
@@ -364,15 +468,23 @@ def edit(
         raise ValueError(str(error).format(when=when, track=track)) from error
 
 
+def script_values(action: str, **given: str) -> dict[str, str]:
+    """Every value edit.lua needs, in Lua. TITLES is last, because the text in it can be anything."""
+    values = dict.fromkeys(("KEY", "CLIP", "UNTIL", "REMOVE", "TIMES", "CLOSER", "FOLDER", "TITLES"), "nil")
+    return {"ACTION": f'"{action}"', "SECONDS": "0.0", "TRACK": "1", "CLOSE_GAP": "false", **values, **given}
+
+
 def run_script(
     script: str, values: dict[str, str], finish_seconds: float | None = None, reasons: dict[int, str] = REASONS,
-    folder: Path | None = None, patience: float = 5,
+    folder: Path | None = None, patience: float = 5, button: tuple[str, ...] = ("Timeline", "Razor"),
+    most_presses: int | None = None,
 ) -> str:
     """Run a script in Resolve with these values filled in, and return the open project's name.
 
     With finish_seconds, wait that long for the end alone. Such a script may open
     another project, so it cannot always show that it started. With a folder, a script that is
-    ready waits for answer_moves, not for a cut. patience is how many seconds its first step may take.
+    ready waits for answer_moves, not for the button to be pressed. patience is how many seconds its first step may take.
+    The button is never pressed more than most_presses times, even if the script asks for it.
     """
     for name, value in values.items():
         script = script.replace(f"--[[{name}]]", value)
@@ -392,16 +504,23 @@ def run_script(
             # Clicking the menu item by hand should not repeat the last edit.
             SCRIPT.write_text(IDLE, encoding="utf-8")
         if not finish_seconds:
-            status = wait_for(resolve, {READY, DONE, *REASONS}, patience)
-        while status in (READY, READY_AGAIN):  # Once for each cut.
+            status = wait_for(resolve, {READY, STEP, DONE, *REASONS}, patience)
+        presses = 0
+        while status in REQUESTS:  # Once for each cut, or each step to undo.
+            if presses == most_presses:
+                status = wait_for(resolve, {DONE, *REASONS}, 6)
+                break
+            presses += 1
             if folder:
                 answer_moves(folder)
             else:
-                resolve.press("Timeline", "Razor")
-            status = wait_for(resolve, {READY, READY_AGAIN, DONE, *REASONS} - {status}, 5)
+                resolve.press(*button)
+            status = wait_for(resolve, {*REQUESTS, DONE, *REASONS} - {status}, 5)
         wait_until_finished(resolve, status)
         if status != DONE:
             raise ValueError(
                 reasons.get(status, "Resolve did not confirm the edit. Check the timeline before trying again")
             )
-        return Resolve().window.CurrentName.removeprefix("DaVinci Resolve - ")
+        # Only a script that opens another project needs a new look. The edit is done, even if the window was just minimized.
+        window = (Resolve() if finish_seconds else resolve).window
+        return window.CurrentName.removeprefix("DaVinci Resolve - ")

@@ -15,6 +15,7 @@ import live
 MENU_SCRIPT = ("Workspace", "Scripts", live.SCRIPT.stem)
 RAZOR = ("Timeline", "Razor")
 STOP = ("Playback", "Stop")
+UNDO = ("Edit", "Undo")
 
 
 class FakeClock:
@@ -39,6 +40,7 @@ class FakeResolve:
         self.showing = [None]
         self.pressed = []
         self.script_when_run = None
+        self.steps = ["Rename Clip"]
         self.window = SimpleNamespace(CurrentName="DaVinci Resolve - My Project")
 
     def press(self, *path: str) -> None:
@@ -48,6 +50,9 @@ class FakeResolve:
         if path == self.fail_on:
             raise ValueError("Resolve's menu has no such item")
         self.showing = list(self.replies[path])
+
+    def history(self) -> list[str]:
+        return list(self.steps)
 
     def status(self) -> int | None:
         return self.showing.pop(0) if len(self.showing) > 1 else self.showing[0]
@@ -67,7 +72,7 @@ def run_edit(fake: FakeResolve, edit) -> tuple[str | None, str | None]:
             except ValueError as error:
                 result = None, str(error)
             assert script.read_text(encoding="utf-8") == live.IDLE, "the script was not reset"
-            assert not live.one_at_a_time.locked(), "the next cut would wait forever"
+            assert not live.one_at_a_time._is_owned(), "the next cut would wait forever"
             return result
 
 
@@ -223,6 +228,90 @@ def check_titles() -> None:
                 raise AssertionError(f"Expected a refusal: {arguments}")
 
 
+def check_undo() -> None:
+    """Which edit is taken back, and when none may be."""
+    live.done_edits.clear()
+    with patch.object(live, "Resolve", side_effect=AssertionError("reached Resolve")):
+        try:
+            live.undo()
+        except ValueError as error:
+            assert "no edit to undo" in str(error), error
+        else:
+            raise AssertionError("Expected a refusal")
+
+    def do(edit, step: str) -> str:
+        fake = FakeResolve([live.RUNNING, live.DONE], [])
+        fake.steps = steps
+        fake.press = lambda *path, press=fake.press: (press(*path), path == MENU_SCRIPT and steps.insert(0, step))
+        assert run_edit(fake, edit)[1] is None
+        return re.search(r'local KEY = ("resolve_mcp_\w+")\n', fake.script_when_run)[1]
+
+    def take_back(numbers: list) -> tuple:
+        fake = FakeResolve([None, live.RUNNING, numbers[0]], [])
+        fake.steps = steps
+        answers = iter(zip(numbers, numbers[1:]))
+        press = fake.press
+
+        def press_and_answer(*path: str) -> None:
+            if path == UNDO:
+                fake.replies[UNDO] = list(next(answers))
+            press(*path)
+
+        fake.press = press_and_answer
+        return *run_edit(fake, live.undo), fake
+
+    steps = ["Rename Clip", "Add Video Track", "Add Audio Track", "Append clip", "Rename Clip"]
+    first, second = do(lambda: live.cut(2), "Cut"), do(lambda: live.delete(3), "Delete")
+    assert first != second
+    live.done_edits[-1] = (*live.done_edits[-1][:3], 3)
+    done, error, fake = take_back([live.STEP, live.STEP_AGAIN, live.STEP, live.DONE])
+    assert (done, error) == (("My Project", "delete"), None)
+    assert fake.pressed == [STOP, MENU_SCRIPT, UNDO, UNDO, UNDO], fake.pressed
+    assert f"local KEY = {second}\n" in fake.script_when_run and 'local ACTION, SECONDS, TRACK, CLOSE_GAP = "undo"' in fake.script_when_run
+
+    # A step by hand since then: nothing is started, also if the edit before it is asked for.
+    steps.insert(0, "Update Effect Param")
+    with patch.object(live, "Resolve", lambda: fake):
+        fake.pressed.clear()
+        try:
+            live.undo()
+        except ValueError as error:
+            assert "changed in another way" in str(error), error
+        else:
+            raise AssertionError("Expected a refusal")
+        assert not fake.pressed
+    steps.pop(0)
+    # The script asks for more than the one step this cut added, so the user's own step before it would go.
+    first_edit = live.done_edits[-1]
+    done, error, fake = take_back([live.STEP, live.STEP_AGAIN, 9])
+    assert error and fake.pressed.count(UNDO) == 1, (error, fake.pressed)
+    assert live.done_edits == [first_edit]
+    for status, expected in {5: "another timeline", 6: "no longer remembers", 9: "did not take the edit back", 11: "changed in another way"}.items():
+        assert expected in take_back([status])[1]
+    done, error, fake = take_back([live.STEP, live.DONE])
+    assert done == ("My Project", "cut") and f"local KEY = {first}\n" in fake.script_when_run
+    assert not live.done_edits
+
+    # A change by hand between two edits: only the later one can be undone.
+    do(lambda: live.cut(2), "Cut")
+    steps.insert(0, "Rename Clip")
+    do(lambda: live.zoom(2, 1), "Zoom")
+    assert [action for _, action, *_ in live.done_edits] == ["zoom"]
+    # A refused edit is not one to undo.
+    fake = FakeResolve([live.RUNNING, 5], [])
+    fake.steps = steps
+    assert run_cut(fake)[1]
+    assert [action for _, action, *_ in live.done_edits] == ["zoom"]
+    for before, after, steps in [
+        (list("BACDE"), list("XBACDE"), 1), (list("BACDE"), list("BXBACDE"), 2), (["A"] * 20, ["A"] * 20, None),
+        (list("ABCDE") * 4, list("ABCDE") * 4, None),
+        (["A"] + ["B"] * 19, ["A"] * 20, None),  # One cut, then 22 at once. It is not 19.
+        ([str(i) for i in range(20)], ["x"] * 3 + [str(i) for i in range(17)], 3), (["A"] * 20, ["x"] * 20, None),
+    ]:
+        assert live.steps_between(before, after) == steps, (before, after)
+    live.done_edits.clear()
+
+
 def check_moving_clips_are_found() -> None:
     """Every answer to the zoom script, from exported timelines."""
     def clip(**keys: dict) -> dict:
@@ -333,7 +422,8 @@ def check_numbers_match_lua() -> None:
         "TOO_FEW": 11, "TWO_MIDDLES": 12, "NOT_AT_CUTS": 15, "REVERSED": 16, "HOLE_INSIDE": 17, "BAD_TRIM": 13, "UNEVEN": 14,
         "READY_AGAIN": live.READY_AGAIN, "SHARED_TRACK": 22,
         "NOT_ZOOMED": 6, "TOO_FAR": 13, "NO_SOURCE": 14, "MOVING": 15, "UNKNOWN": 16,
-        "PAST_END": 5, "TOO_SHORT": 13,
+        "PAST_END": 5, "TOO_SHORT": 13, "OTHER_TIMELINE": 5, "FORGOTTEN": 6, "CHANGED": 11,
+        "STEP": live.STEP, "STEP_AGAIN": live.STEP_AGAIN,
     }, codes
 
 
@@ -344,6 +434,7 @@ def check_all() -> None:
     check_cut_many()
     check_zoom()
     check_titles()
+    check_undo()
     check_moving_clips_are_found()
     check_waits_for_the_script_to_end()
     check_refusals()

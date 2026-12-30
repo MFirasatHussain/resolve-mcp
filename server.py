@@ -348,6 +348,28 @@ def add_titles(
     return {"project": project, "titles": len(titles), "video_track": track}
 
 
+@server.tool()
+def undo_edit() -> dict[str, Any]:
+    """Undo the last edit made with these tools on the timeline that is open in DaVinci Resolve right now.
+
+    Use this when the user says undo, take that back, or that was wrong. It takes back one whole
+    edit: one call of cut_timeline, cut_timeline_to_beat, delete_clip, trim_clip, zoom_clip or
+    add_titles, with everything that call did. The result says which kind it was. Call it again for
+    the edit before that. If one request took several calls, such as two cuts and a delete, call
+    it once for each, and only for those.
+
+    It changes nothing and says so if anything else was done in Resolve since, because that would be
+    lost too. It also cannot undo build_edit, which only adds a new timeline, or edits from before this server started. It takes
+    about a second for each step, so many cuts or titles can take a minute. The user should not
+    use Resolve meanwhile. In Resolve, Ctrl+Shift+Z brings the edit back, one step at a time.
+    """
+    try:
+        project, undone = live.undo()
+    except ValueError as error:
+        raise ToolError(str(error)) from error
+    return {"project": project, "undone": undone}
+
+
 class Move(BaseModel):
     """A zoom or pan that happens while the clip plays. Leave out what should not change."""
 

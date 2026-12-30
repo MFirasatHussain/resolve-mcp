@@ -608,6 +608,102 @@ def check_titles() -> None:
     same(layout(), {**{name: at for name, at in locked.items() if name != "V2x"}, "V2": "250-350", "V3": "60-78 264-270 408-432"})
 
 
+def check_undo() -> None:
+    """Every kind of edit, taken back whole, also several in a row. layout() renames the timeline, so it comes last."""
+    build_timeline()
+    add_overlay_and_music()
+    full = "0-144 144-288 288-432"
+    before = {"V1": full, "A1": full, "V2": "250-350", "A2": "100-240"}
+
+    def title(*seconds: float) -> None:
+        server.add_titles([server.TimedTitle(text="HI", seconds=second, length=0.5) for second in seconds])
+
+    def zooms() -> str:
+        return run("""
+            local clip = project:GetCurrentTimeline():GetItemListInTrack("video", 1)[2]
+            report(string.format("%.2f %.0f %.0f", clip:GetProperty("ZoomX"), clip:GetProperty("Pan"), clip:GetProperty("Tilt")))
+        """)
+
+    # Already zoomed and moved by hand, so that a zoom takes three steps.
+    run("""
+        local clip = project:GetCurrentTimeline():GetItemListInTrack("video", 1)[2]
+        clip:SetProperty("ZoomX", 2) clip:SetProperty("Pan", 100) clip:SetProperty("Tilt", -40)
+    """)
+    live.done_edits.clear()
+    refused(live.undo, "no edit to undo")
+    edits = {
+        "cut": lambda: server.cut_timeline(10), "cuts": lambda: server.cut_timeline_to_beat([1, 3, 9]),
+        "delete": lambda: server.delete_clip(7), "trim end": lambda: server.trim_clip(7, "end", 2),
+        "zoom": lambda: server.zoom_clip(1.5, seconds=7), "titles": lambda: title(1, 11),
+    }
+    for name, make in edits.items():
+        require_test_project()
+        make()
+        same(server.undo_edit()["undone"], name)
+        same(layout(), before)
+        same(zooms(), "2.00 100 -40")
+
+    # With no other tracks nothing is locked, so the last step to undo is a cut or a title itself. The step
+    # before the edit, which is a track that is still there, must not go too.
+    build_timeline()
+    run('project:GetCurrentTimeline():AddTrack("video")')
+    alone = {"V1": full, "A1": full, "V2": ""}
+    require_test_project()
+    for make in (lambda: server.cut_timeline_to_beat([1, 3]), lambda: server.cut_timeline_to_beat([1, 3, 9]), lambda: title(1), lambda: title(1, 3)):
+        run('local t = project:GetCurrentTimeline() t:DeleteTrack("video", 2) t:AddTrack("video")')
+        require_test_project()
+        make()
+        server.undo_edit()
+        same(layout(), alone)
+
+    build_timeline()
+    add_overlay_and_music()
+    run("""
+        local clip = project:GetCurrentTimeline():GetItemListInTrack("video", 1)[2]
+        clip:SetProperty("ZoomX", 2) clip:SetProperty("Pan", 100) clip:SetProperty("Tilt", -40)
+    """)
+
+    # Several in a row, and a new one after an undo.
+    require_test_project()
+    for name in ("cut", "delete", "zoom"):
+        edits[name]()
+    same([server.undo_edit()["undone"], server.undo_edit()["undone"]], ["zoom", "delete"])
+    edits["trim end"]()
+    same([server.undo_edit()["undone"], server.undo_edit()["undone"]], ["trim end", "cut"])
+    refused(live.undo, "no edit to undo")
+    same(layout(), before)
+    same(zooms(), "2.00 100 -40")
+
+    # Something else was done since: here layout() renamed the timeline. Nothing may be lost.
+    require_test_project()
+    live.cut(10)
+    after = {**before, "V1": "0-144 144-240 240-288 288-432", "A1": "0-144 144-240 240-288 288-432"}
+    same(layout(), after)
+    refused(live.undo, "changed in another way")
+    same(layout(), after)
+
+    # Tracks the user had locked stay locked.
+    run('project:GetCurrentTimeline():SetTrackLock("video", 2, true)')
+    require_test_project()
+    title(1)
+    live.cut(1)
+    live.undo()
+    live.undo()
+    same(layout(), {"V1": after["V1"], "V2x": "250-350", "A1": after["A1"], "A2": "100-240"})
+
+
+def check_undo_many() -> None:
+    """More steps than Edit > History lists, so their number is not known. The cut before them must stay."""
+    build_timeline()
+    require_test_project()
+    live.cut(17)
+    live.cut_many([number / 2 for number in range(1, 24) if number != 12])
+    assert live.done_edits[-1][3] is None, live.done_edits[-1]
+    same(server.undo_edit()["undone"], "cuts")
+    track = "0-144 144-288 288-408 408-432"
+    same(layout(), {"V1": track, "A1": track})
+
+
 def check_delete_by_place() -> None:
     build_timeline()
     add_overlay_and_music()
@@ -776,9 +872,11 @@ def check_still_picture() -> None:
 
 
 CHECKS = [check_cut, check_cut_to_beat, check_delete, check_delete_by_place, check_delete_stretch, check_trim, check_zoom,
-          check_titles, check_build, check_still_picture]
+          check_titles, check_undo, check_undo_many, check_build, check_still_picture]
 if "--local" in sys.argv:
     CHECKS = [check_local_model]
+if names := [name for name in sys.argv[1:] if not name.startswith("--")]:  # Such as check_undo, while working on one.
+    CHECKS = [check for check in CHECKS if check.__name__ in names]
 
 
 def finish(started: bool) -> None:

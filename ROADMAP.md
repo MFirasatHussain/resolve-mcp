@@ -10,13 +10,13 @@ ask for by voice and see happen. Tests come with a feature, never as an item of 
 
 Edits on the open timeline, by voice:
 
-- [ ] Undo the last voice edit.
 - [ ] 50% slow motion on a clip.
 - [ ] Logo drop at a time.
 - [ ] Live edits on drop-frame timelines.
 
 ## Ideas
 
+- Undo in the window without Claude (`voice_app.py`), which now refuses the word. Code can do it without training.
 - Punch in toward a side or a point, such as a face, not only the middle of the frame.
 - Find where the song starts on the open timeline, so cutting to the beat need not ask.
 - Say what is on the timeline: clips, times and tracks, so "the third clip" works.
@@ -30,6 +30,7 @@ Edits on the open timeline, by voice:
 
 ## Done
 
+- [x] Undo the last voice edit, whole, and the ones before it (`undo_edit`).
 - [x] Titles at a time, or word by word on the beat (`add_titles`).
 - [x] Punch in on a clip, and set it back (`zoom_clip`).
 - [x] Cut the open timeline to the beat, all cuts in one go (`cut_timeline_to_beat`).

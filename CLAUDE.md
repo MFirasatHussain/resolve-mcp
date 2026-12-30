@@ -24,7 +24,8 @@ It takes about 5 seconds. "Tool ... failed" lines are expected; "All checks pass
 - Subprocesses need `stdin=subprocess.DEVNULL`.
 - Each tool's docstring is what Claude reads to choose it, so keep it accurate.
 - Status numbers in `live.py` and the scripts in `resolve_scripts` must match, and stay below 24.
-  Only 23 is free, so a zoom reuses numbers of other edits, with its own words in `ZOOM_REASONS`.
+  None are free, so zooms, titles and undo reuse numbers of other edits, with their own words, such as `ZOOM_REASONS`.
+- A new kind of live edit must show each of its undo steps in `state()` in `edit.lua`, or `undo_edit` cannot take it back.
 - Keep the code small. Update README.md and `test_server.py` with every tool change.
 
 ## Testing in the real Resolve
@@ -32,8 +33,8 @@ It takes about 5 seconds. "Tool ... failed" lines are expected; "All checks pass
     D:/resolve-mcp/.venv/Scripts/python.exe live_check.py
 
 It opens Resolve if needed, makes a project named "resolve-mcp test ...", makes real edits on
-generated clips and compares the timeline frame by frame. It takes about 80 seconds from a closed
-Resolve, or 30 if a test project is already open. Exit code 3 means the user has a project open, so nothing was touched.
+generated clips and compares the timeline frame by frame. It takes about 7 minutes.
+Add names, such as `check_undo`, to run only those checks. Exit code 3 means the user has a project open, so nothing was touched.
 
 - Every live edit needs a `check_...` function in its CHECKS list, covering a good edit, its linked
   sound, other tracks staying whole, and refusals. A feature that has not passed there is unproven.
@@ -50,6 +51,9 @@ Resolve, or 30 if a test project is already open. Exit code 3 means the user has
   Inserting a title pushes clips along, and puts it in the marked In/Out range if there is one. A range marked past
   the end gives it that exact length, also over 5 seconds, which trimming cannot. A locked track can stop the insert.
   Text+ centers all its lines on one point, so more lines grow both ways. `bmd.createdir` does not exist.
+  `fusion:SetData` and `GetData` keep values between scripts until Resolve closes, and are no undo step. Edit > History can be
+  read: its 20 latest steps, newest first, with undone ones still in it. Undoing an inserted title
+  brings back the range that was marked then. Whatever renames the timeline, as `layout()` does, adds a step.
   Do not edit `edit.lua` while `live_check.py` runs: it is read for every edit.
   Generated video needs `-pix_fmt yuv420p`, or Resolve imports only its sound.
 

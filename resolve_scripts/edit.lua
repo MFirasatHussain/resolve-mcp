@@ -1,6 +1,6 @@
 -- Makes one edit in the open timeline: ACTION is "cut", "cuts", "delete", "trim start",
--- "trim end", "zoom", "zoom back" or "titles". live.py fills in the values below and runs this from Workspace > Scripts.
--- For a cut or a trim it then presses Timeline > Razor when told to.
+-- "trim end", "zoom", "zoom back", "titles" or "undo". live.py fills in the values below and runs this from Workspace > Scripts.
+-- For a cut or a trim it then presses Timeline > Razor when told to, and for an undo Edit > Undo.
 --
 -- Menu scripts cannot send text back. So each step is shown as a very short
 -- In/Out range, whose length in frames live.py reads above the timeline. The
@@ -29,6 +29,12 @@ local FOLDER = --[[FOLDER]]
 -- For "titles": {text, first second, end second} for each, plus the size, height and color they share.
 local TITLES = --[[TITLES]]
 local PAST_END, TOO_SHORT = 5, 13
+-- What this edit's timeline is remembered under, until Resolve closes. For "undo", the key of the edit to take back.
+local KEY = --[[KEY]]
+local OTHER_TIMELINE, FORGOTTEN, CHANGED = 5, 6, 11
+-- An undo can also bring back the range that was marked during the edit, such as READY. So it needs numbers
+-- that no edit shows before one of its steps. Otherwise live.py could press Undo once too often.
+local STEP, STEP_AGAIN = 23, 1
 local NOT_ZOOMED, TOO_FAR, NO_SOURCE, MOVING, UNKNOWN = 6, 13, 14, 15, 16
 
 local project = resolve:GetProjectManager():GetCurrentProject()
@@ -406,6 +412,55 @@ local function add_titles(fps)
     return DONE
 end
 
+-- Everything on the timeline that an edit here can change, locks included.
+local function state()
+    local parts = {}
+    for _, kind in ipairs({"video", "audio", "subtitle"}) do
+        for index = 1, timeline:GetTrackCount(kind) do
+            parts[#parts + 1] = kind .. index .. (timeline:GetIsTrackLocked(kind, index) and " locked" or "")
+            for _, item in ipairs(timeline:GetItemListInTrack(kind, index) or {}) do
+                local place = {item:GetName(), item:GetStart(), item:GetEnd(), item:GetLeftOffset()}
+                if kind == "video" then
+                    for _, name in ipairs(LOOK) do place[#place + 1] = string.format("%.4f", item:GetProperty(name) or 0) end
+                end
+                parts[#parts + 1] = table.concat(place, " ")
+            end
+        end
+    end
+    return table.concat(parts, "\n")
+end
+
+-- Take back one whole edit. That can be many steps, such as a lock for each other track, so live.py
+-- presses Undo once for each STEP or STEP_AGAIN until the timeline is as it was. Each step of an
+-- edit shows in state(), and only the last one brings back all of it.
+local function undo()
+    local note = fusion:GetData(KEY)
+    if not note then return FORGOTTEN end
+    if note.timeline ~= timeline:GetUniqueId() then return OTHER_TIMELINE end
+    local now = state()
+    if now ~= note.after then return CHANGED end
+    for step = 1, note.most_steps do
+        local before, steady = now, 0
+        for _ = 1, 80 do
+            if now == before then
+                timeline:SetMarkInOut(0, (step % 2 == 1 and STEP or STEP_AGAIN) - 1)  -- Again, in case the last undo changed it.
+            end
+            bmd.wait(0.05)
+            -- One step can show in parts: a deleted clip's picture comes back before its sound.
+            local latest = state()
+            steady = latest == now and steady + 1 or 0
+            now = latest
+            if now == note.before or now ~= before and steady == 5 then break end
+        end
+        if now == note.before then
+            bmd.wait(0.2)  -- So the undo cannot change the range after DONE is shown.
+            return DONE
+        end
+        if now == before then return FAILED end
+    end
+    return FAILED
+end
+
 local function edit()
     local first = timeline:GetStartTimecode()
     -- Drop-frame timecode skips numbers, so the sums below would be wrong.
@@ -481,8 +536,17 @@ local function edit()
 end
 
 show(RUNNING)
-local ok, status = pcall(edit)
+local known, before = pcall(state)  -- If it cannot be read, the edit still goes on, and just cannot be undone here.
+local tracks = 0
+for _, kind in ipairs({"video", "audio", "subtitle"}) do tracks = tracks + timeline:GetTrackCount(kind) end
+local ok, status = pcall(ACTION == "undo" and undo or edit)
 for _, track in ipairs(locked) do timeline:SetTrackLock(track[1], track[2], false) end
+local read, after = pcall(state)
+if ok and status == DONE and known and read and ACTION ~= "undo" then
+    -- At most a lock and an unlock for each track, four settings or three steps for each cut or title, and a new track.
+    local most_steps = 2 * tracks + 4 * math.max(1, #(TIMES or TITLES or {})) + 1
+    fusion:SetData(KEY, {timeline = timeline:GetUniqueId(), before = before, after = after, most_steps = most_steps})
+end
 show(ok and status or FAILED)
 timeline:ClearMarkInOut()
 for kind, range in pairs(old_range) do
