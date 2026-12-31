@@ -331,7 +331,8 @@ def add_titles(
     If you do not know where the song starts on the timeline, ask, because this cannot see it.
 
     size 0.1 suits a caption, and 0.3 a single short word that should fill much of the frame. Long
-    text breaks into lines by itself. The font is Arial Bold. color is written like #FFCC00.
+    text breaks into lines by itself, and a title with a word too long for the frame gets smaller, so
+    lyrics can share a big size. The font is Arial Bold. color is written like #FFCC00.
 
     Nothing else on the timeline moves. The titles go on the lowest video track that is above the
     picture there, or on a new one. The result says which. To remove one, use delete_clip with that

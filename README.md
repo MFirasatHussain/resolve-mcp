@@ -34,7 +34,7 @@ in the media pool.
 
 Say "add a title that says HELLO at 5 seconds for 3 seconds", or "put GO, NOW, FAST on the beat of" and the song's
 file. Titles go at the top, center or bottom, in any size and color, in Arial Bold. They are normal Text+ titles, so you
-can change them in Resolve. Nothing else moves: they go on a free track above the picture, or on a new one.
+can change them in Resolve. A word too long for the frame is made smaller, so that it fits. Nothing else moves: they go on a free track above the picture, or on a new one.
 
 To cut to the music, say "cut this timeline to the beat of" and the song's file, and how many cuts you want. It
 suggests cuts first and makes them after your yes. If the song does not start together with the timeline, say

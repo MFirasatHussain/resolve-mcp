@@ -26,7 +26,7 @@ local READY_AGAIN, SHARED_TRACK = 21, 22
 local CLOSER = --[[CLOSER]]
 -- An empty folder where this script and live.py leave files for each other during a zoom.
 local FOLDER = --[[FOLDER]]
--- For "titles": {text, first second, end second} for each, plus the size, height and color they share.
+-- For "titles": {text, first second, end second, size} for each, plus the height and color they share.
 local TITLES = --[[TITLES]]
 local PAST_END, TOO_SHORT = 5, 13
 -- What this edit's timeline is remembered under, until Resolve closes. For "undo", the key of the edit to take back.
@@ -362,10 +362,10 @@ local function make_title(title, spot, track, fps, made)
     made[#made + 1] = item
     if item:GetDuration() > length then item:SetRightOffset(item:GetRightOffset() + item:GetDuration() - length) end
     local tool = item:GetFusionCompByIndex(1):FindTool("Template")
-    tool.StyledText, tool.Font, tool.Style, tool.Size = title[1], "Arial", "Bold", TITLES.size
+    tool.StyledText, tool.Font, tool.Style, tool.Size = title[1], "Arial", "Bold", title[4]
     -- Text+ centers all lines on one point. So at the top, further lines must push it down, and at the bottom up.
     local settings, _, breaks = timeline:GetSettings(), title[1]:gsub("\n", "")
-    local line = 0.8 * TITLES.size * settings.timelineResolutionWidth / settings.timelineResolutionHeight
+    local line = 0.8 * title[4] * settings.timelineResolutionWidth / settings.timelineResolutionHeight
     local inward = TITLES.height > 0.5 and -1 or TITLES.height < 0.5 and 1 or 0
     tool.Center = {0.5, TITLES.height + inward * breaks * line / 2}
     tool.Red1, tool.Green1, tool.Blue1 = unpack(TITLES.color)

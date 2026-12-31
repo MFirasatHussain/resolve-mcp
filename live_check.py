@@ -20,6 +20,7 @@ import time
 from pathlib import Path
 
 import imageio_ffmpeg
+import numpy as np
 from mcp import Client, StdioServerParameters
 
 import build
@@ -722,6 +723,50 @@ def check_title_letters() -> None:
     same([bytes.fromhex(word).decode() for word in found.split()], words)
 
 
+def check_title_width() -> None:
+    """A word too long for its size must still fit in the frame, as seen in exported frames. Short words keep their size."""
+    words = ["GO", "UNSTOPPABLE", "WWWW WWWW WWWW"]
+    build_timeline()  # Without a timeline, run() cannot report.
+    for width, height in ((1080, 1920), (1920, 1080)):  # Wide last, as the other checks expect.
+        run(f"""
+            project:SetSetting("timelineResolutionWidth", "{width}")
+            project:SetSetting("timelineResolutionHeight", "{height}")
+        """)
+        build_timeline()
+        require_test_project()
+        server.add_titles([server.TimedTitle(text=word, seconds=2 * index, length=1) for index, word in enumerate(words)], size=0.3)
+        frames = [MEDIA / f"title {time.monotonic_ns()} {index}.png" for index in range(len(words))]
+        try:
+            # Without the picture, so that only the letters are bright.
+            sizes = run(f"""
+                local timeline, sizes = project:GetCurrentTimeline(), {{}}
+                timeline:SetTrackEnable("video", 1, false)
+                for index, path in ipairs({{{", ".join(f'"{frame.as_posix()}"' for frame in frames)}}}) do
+                    timeline:SetCurrentTimecode(string.format("01:00:%02d:12", 2 * index - 2))
+                    bmd.wait(0.5)
+                    project:ExportCurrentFrameAsStill(path)
+                    local clip = timeline:GetItemListInTrack("video", 2)[index]
+                    sizes[index] = string.format("%.3f", clip:GetFusionCompByIndex(1):FindTool("Template").Size[0])
+                end
+                report(table.concat(sizes, " "))
+            """, 30).split()
+            sides = []
+            for frame in frames:
+                wait(frame.exists, 10, "the exported frame")
+                pixels = subprocess.run(
+                    [imageio_ffmpeg.get_ffmpeg_exe(), "-v", "error", "-i", str(frame), "-vf", "format=gray", "-f", "rawvideo", "-"],
+                    stdin=subprocess.DEVNULL, capture_output=True, check=True,
+                ).stdout
+                bright = np.flatnonzero((np.frombuffer(pixels, np.uint8).reshape(height, width) > 128).any(axis=0))
+                sides.append((round(int(bright[0]) / width, 3), round(1 - (int(bright[-1]) + 1) / width, 3)))
+        finally:
+            for frame in frames:
+                frame.unlink(missing_ok=True)
+        print(f"  {width}x{height}: sizes {sizes}, empty at the left and right {sides}", flush=True)
+        assert all(0.02 < side for both in sides for side in both), f"a title runs off the frame: {sides}"
+        same(sizes[0], "0.300")
+
+
 def check_big_timeline() -> None:
     """An edit and its undo must finish, and soon, with hundreds of clips on eight tracks."""
     build_timeline()
@@ -937,7 +982,8 @@ def check_still_picture() -> None:
 
 
 CHECKS = [check_cut, check_cut_to_beat, check_delete, check_delete_by_place, check_delete_stretch, check_trim, check_zoom,
-          check_titles, check_title_letters, check_undo, check_undo_many, check_big_timeline, check_build, check_still_picture]
+          check_titles, check_title_letters, check_title_width, check_undo, check_undo_many, check_big_timeline, check_build,
+          check_still_picture]
 if "--local" in sys.argv:
     CHECKS = [check_local_model]
 if names := [name for name in sys.argv[1:] if not name.startswith("--")]:  # Such as check_undo, while working on one.

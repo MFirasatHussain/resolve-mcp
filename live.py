@@ -99,6 +99,7 @@ MOVES = {"transformationZoomX", "transformationZoomY", "transformationPan", "tra
 MOST_CUTS = 60  # In one edit. Claude waits for the answer, so it cannot take minutes.
 MOST_TITLES = 40  # In one edit.
 HEIGHTS = {"top": 0.8, "center": 0.5, "bottom": 0.2}  # Of the text, from the frame's bottom. More lines grow inward.
+MOST_WIDTH = 0.94  # Of the frame, for a line of a title.
 MIDDLES = ("middle", "earlier middle", "later middle")
 
 comtypes.client.GetModule("UIAutomationCore.dll")
@@ -106,6 +107,11 @@ from comtypes.gen import UIAutomationClient as uia  # noqa: E402
 
 user32 = ctypes.WinDLL("user32")
 user32.GetForegroundWindow.restype = wintypes.HWND
+gdi32 = ctypes.WinDLL("gdi32")
+gdi32.CreateCompatibleDC.restype, gdi32.CreateFontW.restype = wintypes.HDC, wintypes.HFONT
+gdi32.SelectObject.argtypes = [wintypes.HDC, wintypes.HGDIOBJ]
+gdi32.GetTextExtentPoint32W.argtypes = [wintypes.HDC, wintypes.LPCWSTR, ctypes.c_int, ctypes.POINTER(wintypes.SIZE)]
+gdi32.DeleteDC.argtypes, gdi32.DeleteObject.argtypes = [wintypes.HDC], [wintypes.HGDIOBJ]
 one_at_a_time = threading.RLock()
 
 # The edits that can still be undone, oldest first: what the script keeps each one's timeline under,
@@ -328,9 +334,10 @@ def titles(
             raise ValueError(f'"{text}" must start at 0 seconds or later and stay for a while')
         if following is not None and end > following + 0.0005:
             raise ValueError(f'"{text}" would still be there when "{words[index + 1][0]}" starts. Make it shorter')
-        parts.append(f"{{{json.dumps(wrap(text, size), ensure_ascii=False)}, {float(start)!r}, {float(end)!r}}}")
+        lines = wrap(text, size)
+        parts.append(f"{{{json.dumps(lines, ensure_ascii=False)}, {float(start)!r}, {float(end)!r}, {fit(lines, size)!r}}}")
     red, green, blue = (int(color[at:at + 2], 16) / 255 for at in (1, 3, 5))
-    look = f"size = {float(size)!r}, height = {HEIGHTS[place]}, color = {{{red:.4f}, {green:.4f}, {blue:.4f}}}"
+    look = f"height = {HEIGHTS[place]}, color = {{{red:.4f}, {green:.4f}, {blue:.4f}}}"
     with tempfile.TemporaryDirectory(prefix="resolve-mcp ") as folder:
         project = edit("titles", 0, 1, folder=Path(folder), titles=f"{{{look}, {', '.join(parts)}}}", patience=STEP_SECONDS + 3 * len(parts),
                        repeats=len(parts))
@@ -399,6 +406,24 @@ def wrap(text: str, size: float) -> str:
     width = max(1, int(2 / size))
     lines = [textwrap.wrap(line, width, break_long_words=False, break_on_hyphens=False) for line in text.strip().splitlines()]
     return "\n".join("\n".join(line) for line in lines)
+
+
+def fit(text: str, size: float) -> float:
+    """This size, or the largest one at which the longest line of the text fits in the frame."""
+    font = gdi32.CreateFontW(-1000, 0, 0, 0, 700, 0, 0, 0, 1, 0, 0, 0, 0, "Arial")  # 700 is bold.
+    screen = gdi32.CreateCompatibleDC(None)
+    try:
+        gdi32.SelectObject(screen, font)
+        widest, extent = 1, wintypes.SIZE()
+        for line in text.splitlines():
+            units = len(line.encode("utf-16-le")) // 2  # An emoji counts as two.
+            gdi32.GetTextExtentPoint32W(screen, line, units, ctypes.byref(extent))
+            widest = max(widest, extent.cx)
+    finally:
+        gdi32.DeleteDC(screen)
+        gdi32.DeleteObject(font)
+    # At size 1, Text+ makes a line this wide 0.72 times the frame's width. Measured in exported frames.
+    return min(float(size), round(MOST_WIDTH / (0.72 * widest / 1000), 4))
 
 
 def answer_moves(folder: Path) -> None:

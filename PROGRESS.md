@@ -3,6 +3,21 @@
 Newest first. Each run adds: what changed, why it was chosen, how it was tested, what
 is not proven, and anything to try by hand.
 
+## 2026-12-31: Fixed: long words in big titles ran off the frame
+
+- **Why no new feature:** 5 features wait for review, so this run looked for a real bug in them instead.
+- **The bug:** with `add_titles` at size 0.3, which it suggests for words on the beat, a word such as UNSTOPPABLE ran past the
+  sides of the frame, so its first and last letters could not be seen. Short words were fine.
+- **Changed:** a title whose longest line does not fit is made smaller until it does. Every other title keeps the size asked for,
+  so words in one request can now differ in size. The widths come from Windows' own Arial Bold.
+- **Tested in the real Resolve:** the new `check_title_width` failed before the fix and passes after it. It exports frames,
+  vertical and wide, and measures the empty space beside the letters. UNSTOPPABLE went from 0.3 to 0.173, with 4.5% free on each side.
+  An exported frame was also looked at.
+- **Not proven:** text that is too tall for the frame, letters that are not in Arial, such as emoji, and spoken requests.
+- **Suspected, from reading the code only:** on a 29.97 or 23.976 timeline, `cut_timeline_to_beat` and `add_titles` count real
+  seconds, but `delete_clip` with `until_seconds` counts timecode. More than about 17 seconds in, deleting between two cuts made on
+  the beat could be refused, because it looks a frame beside them. The live checks run at 24. A good one for the next bug run.
+
 ## 2026-12-30: Fixed: undo in a big project
 
 - **Why no new feature:** 5 features wait for review, so this run looked for a real bug in them instead.

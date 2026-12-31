@@ -206,9 +206,12 @@ def check_titles() -> None:
     assert run_edit(fake, lambda: live.titles(words, "bottom", 0.1, "#FF0080")) == (("My Project", 3), None)
     assert fake.pressed == [STOP, MENU_SCRIPT], "titles must not press Razor"
     assert (
-        'local TITLES = {size = 0.1, height = 0.2, color = {1.0000, 0.0000, 0.5020}, {"ONE", 1.0, 2.0}, '
-        '{"a rather long line\\nof words", 2.0, 4.0}, {"\\"{hi}\\" --[[CLIP]]", 4.0, 5.5}, {"LAST", 6.0, 8.0}}\n'
+        'local TITLES = {height = 0.2, color = {1.0000, 0.0000, 0.5020}, {"ONE", 1.0, 2.0, 0.1}, '
+        '{"a rather long line\\nof words", 2.0, 4.0, 0.1}, {"\\"{hi}\\" --[[CLIP]]", 4.0, 5.5, 0.1}, {"LAST", 6.0, 8.0, 0.1}}\n'
     ) in fake.script_when_run, fake.script_when_run
+    # Only what would run off the frame gets smaller, and one long line is enough for that.
+    assert live.fit("GO", 0.3) == live.fit("GO\nNOW", 0.3) == 0.3
+    assert 0.1 < live.fit("UNSTOPPABLE", 0.3) == live.fit("GO\nUNSTOPPABLE", 0.3) < 0.2
     for status, expected in {5: "ends before", 13: "less than one frame", 9: "taken out again", 8: "drop-frame"}.items():
         fake = FakeResolve([live.RUNNING, status], [])
         assert expected in run_edit(fake, lambda: live.titles([("A", 1, 1)]))[1]
