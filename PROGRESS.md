@@ -3,6 +3,21 @@
 Newest first. Each run adds: what changed, why it was chosen, how it was tested, what
 is not proven, and anything to try by hand.
 
+## 2026-12-30: Fixed: undo in a big project
+
+- **Why no new feature:** 5 features wait for review, so this run looked for a real bug in them instead.
+- **The bug:** in a timeline with about 650 clips on 8 tracks, "undo that" took 56 seconds for one cut. For a trim it gave up
+  partway, with the timeline left between the two states. It read every clip again and again for each step.
+- **Changed:** undo now watches the track locks, which is quick, and reads the clips less often until they change. The server also
+  waits up to 20 seconds for each step instead of 5, so it does not call an edit failed that is still going on.
+- **Tested in the real Resolve:** the same timeline, before and after. A cut now undoes in 9 seconds and a trim in 12. A delete
+  took 9, a zoom 4, 4 cuts at once 17 and 2 titles 17. The new `check_big_timeline` keeps a cut, a trim and titles under 35 seconds.
+- **Also checked, and fine:** titles with a curly apostrophe, an accent, quotes and a backslash (`check_title_letters`).
+- **Good to know:** if an edit really gets stuck, the message about it now comes up to 15 seconds later than before.
+- **Not proven:** more than about 650 clips, a real project of Firasat's, and spoken requests.
+- **Test runs:** a scratch script that called the edit tools outside `live_check.py` was blocked before it ran, rightly, and was
+  deleted. All edits were made through `live_check.py`.
+
 ## 2026-12-30: Undo by voice (`undo_edit`)
 
 - **Changed:** new tool `undo_edit`. It takes back the last edit made with these tools on the open timeline, with everything

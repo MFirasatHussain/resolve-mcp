@@ -345,6 +345,13 @@ def check_waits_for_the_script_to_end() -> None:
         assert fake.showing == [None], "returned while the script was still running"
 
 
+def check_waits_for_a_big_project() -> None:
+    """Reading hundreds of clips takes the script seconds. That is no reason to give up on it."""
+    slow = [live.RUNNING] * 500  # Ten seconds of looks.
+    fake = FakeResolve([*slow, live.READY], [live.READY, *[None] * 500, live.DONE])
+    assert run_cut(fake) == ("My Project", None)
+
+
 def check_refusals() -> None:
     words = {
         5: "video track 3 has no clip at 2.5 seconds",
@@ -437,6 +444,7 @@ def check_all() -> None:
     check_undo()
     check_moving_clips_are_found()
     check_waits_for_the_script_to_end()
+    check_waits_for_a_big_project()
     check_refusals()
     check_silence()
     check_reading_the_label()

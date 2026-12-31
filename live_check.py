@@ -704,6 +704,71 @@ def check_undo_many() -> None:
     same(layout(), {"V1": track, "A1": track})
 
 
+def check_title_letters() -> None:
+    """Letters other than plain English ones must reach the title as they are, such as the ’ that Claude often writes."""
+    build_timeline()
+    words = ["DON’T", "CAFÉ", 'say "hi" \\ 100%']
+    require_test_project()
+    server.add_titles([server.TimedTitle(text=word, seconds=2 * index, length=1) for index, word in enumerate(words)])
+    # run() only passes on plain letters, so this sends the number of each byte.
+    found = run("""
+        local parts = {}
+        for _, clip in ipairs(project:GetCurrentTimeline():GetItemListInTrack("video", 2)) do
+            local text = clip:GetFusionCompByIndex(1):FindTool("Template").StyledText[0]
+            parts[#parts + 1] = text:gsub(".", function(letter) return string.format("%02x", letter:byte()) end)
+        end
+        report(table.concat(parts, " "))
+    """)
+    same([bytes.fromhex(word).decode() for word in found.split()], words)
+
+
+def check_big_timeline() -> None:
+    """An edit and its undo must finish, and soon, with hundreds of clips on eight tracks."""
+    build_timeline()
+    run("""
+        local timeline, pool = project:GetCurrentTimeline(), project:GetMediaPool()
+        local zero, source = timeline:GetStartFrame(), timeline:GetItemListInTrack("video", 1)[1]:GetMediaPoolItem()
+        for _ = 1, 3 do timeline:AddTrack("video") timeline:AddTrack("audio", "mono") end
+        local new = {}
+        local function add(track, frame, kind)
+            new[#new + 1] = {mediaPoolItem = source, startFrame = 10, endFrame = 34, trackIndex = track,
+                recordFrame = zero + frame, mediaType = kind}
+        end
+        for index = 0, 199 do add(1, 432 + index * 24) end
+        for track = 2, 4 do
+            for index = 0, 40 do add(track, index * 48, 1) add(track, index * 48, 2) end
+        end
+        pool:AppendToTimeline(new)
+    """, 90)
+
+    def summary() -> str:
+        """How many clips each track has, where they all are together, and whether it is locked."""
+        return run("""
+            local timeline, parts = project:GetCurrentTimeline(), {}
+            for _, kind in ipairs({"video", "audio"}) do
+                for index = 1, timeline:GetTrackCount(kind) do
+                    local clips, sum = timeline:GetItemListInTrack(kind, index), 0
+                    for _, clip in ipairs(clips) do sum = sum + clip:GetStart() - timeline:GetStartFrame() end
+                    parts[#parts + 1] = #clips .. " " .. sum .. (timeline:GetIsTrackLocked(kind, index) and "x" or "")
+                end
+            end
+            report(table.concat(parts, ", "))
+        """, 30)
+
+    before = summary()
+    for name, make in {  # Other edits undo in the same ways, and check_undo covers them.
+        "cut": lambda: server.cut_timeline(10), "trim end": lambda: server.trim_clip(7, "end", 1),
+        "titles": lambda: server.add_titles([server.TimedTitle(text="HI", seconds=at, length=0.5) for at in (1, 2)]),
+    }.items():
+        require_test_project()
+        make()
+        started = time.monotonic()
+        same(server.undo_edit()["undone"], name)
+        took = time.monotonic() - started
+        assert took < 35, f"undoing {name} took {took:.0f} seconds"  # A cut once took 56, and a trim gave up partway.
+        same(summary(), before)
+
+
 def check_delete_by_place() -> None:
     build_timeline()
     add_overlay_and_music()
@@ -872,7 +937,7 @@ def check_still_picture() -> None:
 
 
 CHECKS = [check_cut, check_cut_to_beat, check_delete, check_delete_by_place, check_delete_stretch, check_trim, check_zoom,
-          check_titles, check_undo, check_undo_many, check_build, check_still_picture]
+          check_titles, check_title_letters, check_undo, check_undo_many, check_big_timeline, check_build, check_still_picture]
 if "--local" in sys.argv:
     CHECKS = [check_local_model]
 if names := [name for name in sys.argv[1:] if not name.startswith("--")]:  # Such as check_undo, while working on one.

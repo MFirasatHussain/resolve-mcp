@@ -412,12 +412,23 @@ local function add_titles(fps)
     return DONE
 end
 
--- Everything on the timeline that an edit here can change, locks included.
-local function state()
+-- Every track, and whether it is locked. Quick, also in a big project.
+local function locks()
     local parts = {}
     for _, kind in ipairs({"video", "audio", "subtitle"}) do
         for index = 1, timeline:GetTrackCount(kind) do
             parts[#parts + 1] = kind .. index .. (timeline:GetIsTrackLocked(kind, index) and " locked" or "")
+        end
+    end
+    return table.concat(parts, "\n")
+end
+
+-- Everything else on the timeline that an edit here can change. Takes half a second for 650 clips.
+local function clips_state()
+    local parts = {}
+    for _, kind in ipairs({"video", "audio", "subtitle"}) do
+        for index = 1, timeline:GetTrackCount(kind) do
+            parts[#parts + 1] = kind .. index
             for _, item in ipairs(timeline:GetItemListInTrack(kind, index) or {}) do
                 local place = {item:GetName(), item:GetStart(), item:GetEnd(), item:GetLeftOffset()}
                 if kind == "video" then
@@ -430,6 +441,44 @@ local function state()
     return table.concat(parts, "\n")
 end
 
+local function state()
+    return {locks = locks(), clips = clips_state()}
+end
+
+local function same_state(a, b)
+    return a.locks == b.locks and a.clips == b.clips
+end
+
+-- Wait until the undo that live.py was asked for has changed the timeline, and has finished doing so.
+-- Returns how the timeline is then, or nil if nothing changed. Most steps only lock or unlock a track,
+-- so the clips, which are slow to read in a big project, are read less often until they change.
+local function after_undo(now, wanted, status)
+    local seen, steady_since = now.clips, nil
+    local started, polls = bmd.gettime(), 0
+    while bmd.gettime() - started < 10 do
+        if not steady_since then timeline:SetMarkInOut(0, status - 1) end  -- Again, in case the last undo changed it.
+        bmd.wait(0.05)
+        polls = polls + 1
+        if not steady_since and locks() ~= now.locks then
+            bmd.wait(0.1)
+            local latest = {locks = locks(), clips = now.clips}
+            if latest.locks == wanted.locks then latest.clips = clips_state() end  -- Maybe the last step, so look.
+            return latest
+        end
+        if steady_since or polls % 4 == 0 then
+            local read_at, clips = bmd.gettime(), clips_state()
+            if clips == wanted.clips and locks() == wanted.locks then return {locks = wanted.locks, clips = clips} end
+            -- One step can show in parts: a deleted clip's picture comes back before its sound.
+            if clips ~= seen then
+                seen, steady_since = clips, bmd.gettime()
+            elseif steady_since and read_at - steady_since >= 0.3 then
+                return {locks = locks(), clips = clips}
+            end
+        end
+    end
+    return nil
+end
+
 -- Take back one whole edit. That can be many steps, such as a lock for each other track, so live.py
 -- presses Undo once for each STEP or STEP_AGAIN until the timeline is as it was. Each step of an
 -- edit shows in state(), and only the last one brings back all of it.
@@ -438,25 +487,14 @@ local function undo()
     if not note then return FORGOTTEN end
     if note.timeline ~= timeline:GetUniqueId() then return OTHER_TIMELINE end
     local now = state()
-    if now ~= note.after then return CHANGED end
+    if not same_state(now, note.after) then return CHANGED end
     for step = 1, note.most_steps do
-        local before, steady = now, 0
-        for _ = 1, 80 do
-            if now == before then
-                timeline:SetMarkInOut(0, (step % 2 == 1 and STEP or STEP_AGAIN) - 1)  -- Again, in case the last undo changed it.
-            end
-            bmd.wait(0.05)
-            -- One step can show in parts: a deleted clip's picture comes back before its sound.
-            local latest = state()
-            steady = latest == now and steady + 1 or 0
-            now = latest
-            if now == note.before or now ~= before and steady == 5 then break end
-        end
-        if now == note.before then
+        now = after_undo(now, note.before, step % 2 == 1 and STEP or STEP_AGAIN)
+        if not now then return FAILED end
+        if same_state(now, note.before) then
             bmd.wait(0.2)  -- So the undo cannot change the range after DONE is shown.
             return DONE
         end
-        if now == before then return FAILED end
     end
     return FAILED
 end

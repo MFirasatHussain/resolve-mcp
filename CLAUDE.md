@@ -33,7 +33,7 @@ It takes about 5 seconds. "Tool ... failed" lines are expected; "All checks pass
     D:/resolve-mcp/.venv/Scripts/python.exe live_check.py
 
 It opens Resolve if needed, makes a project named "resolve-mcp test ...", makes real edits on
-generated clips and compares the timeline frame by frame. It takes about 7 minutes.
+generated clips and compares the timeline frame by frame. It takes about 9 minutes.
 Add names, such as `check_undo`, to run only those checks. Exit code 3 means the user has a project open, so nothing was touched.
 
 - Every live edit needs a `check_...` function in its CHECKS list, covering a good edit, its linked
@@ -55,6 +55,7 @@ Add names, such as `check_undo`, to run only those checks. Exit code 3 means the
   read: its 20 latest steps, newest first, with undone ones still in it. Undoing an inserted title
   brings back the range that was marked then. Whatever renames the timeline, as `layout()` does, adds a step.
   Do not edit `edit.lua` while `live_check.py` runs: it is read for every edit.
+  Each call that reads something from a clip takes about 0.1 ms, so do not read every clip in a loop: 650 clips take half a second.
   Generated video needs `-pix_fmt yuv420p`, or Resolve imports only its sound.
 
 ## Safety

@@ -32,6 +32,9 @@ IDLE = "-- resolve-mcp writes each edit here just before running it.\n"
 RUNNING, READY, DONE, READY_AGAIN = 2, 3, 4, 21
 STEP, STEP_AGAIN = 23, 1  # For an undo.
 REQUESTS = {READY, READY_AGAIN, STEP, STEP_AGAIN}
+# How long to wait for the script's next step. Longer than the script itself waits, and it first reads every clip,
+# which takes seconds in a big project. Giving up sooner would call an edit failed that is still going on.
+STEP_SECONDS = 20
 SETTLE_SECONDS = 0.3  # How long a script may take to end after its last visible step.
 REASONS = {
     5: "Nothing was changed: video track {track} has no clip at {when}",
@@ -329,7 +332,7 @@ def titles(
     red, green, blue = (int(color[at:at + 2], 16) / 255 for at in (1, 3, 5))
     look = f"size = {float(size)!r}, height = {HEIGHTS[place]}, color = {{{red:.4f}, {green:.4f}, {blue:.4f}}}"
     with tempfile.TemporaryDirectory(prefix="resolve-mcp ") as folder:
-        project = edit("titles", 0, 1, folder=Path(folder), titles=f"{{{look}, {', '.join(parts)}}}", patience=5 + 3 * len(parts),
+        project = edit("titles", 0, 1, folder=Path(folder), titles=f"{{{look}, {', '.join(parts)}}}", patience=STEP_SECONDS + 3 * len(parts),
                        repeats=len(parts))
         return project, next((int(file.stem) for file in Path(folder).glob("*.otio")), None)
 
@@ -435,7 +438,7 @@ def check_place(seconds: float | None, clip: int | str | None) -> None:
 def edit(
     action: str, seconds: float, track: int, close_gap: bool = False, clip: int | str | None = None,
     remove: float | None = None, until: float | None = None, times: list[float] | None = None,
-    closer: float | None = None, folder: Path | None = None, titles: str | None = None, patience: float = 5, repeats: int = 1,
+    closer: float | None = None, folder: Path | None = None, titles: str | None = None, patience: float = STEP_SECONDS, repeats: int = 1,
 ) -> str:
     """Run one edit in Resolve and return the name of its project. repeats is how many cuts or titles it makes."""
     if track < 1:
@@ -476,7 +479,7 @@ def script_values(action: str, **given: str) -> dict[str, str]:
 
 def run_script(
     script: str, values: dict[str, str], finish_seconds: float | None = None, reasons: dict[int, str] = REASONS,
-    folder: Path | None = None, patience: float = 5, button: tuple[str, ...] = ("Timeline", "Razor"),
+    folder: Path | None = None, patience: float = STEP_SECONDS, button: tuple[str, ...] = ("Timeline", "Razor"),
     most_presses: int | None = None,
 ) -> str:
     """Run a script in Resolve with these values filled in, and return the open project's name.
@@ -508,14 +511,14 @@ def run_script(
         presses = 0
         while status in REQUESTS:  # Once for each cut, or each step to undo.
             if presses == most_presses:
-                status = wait_for(resolve, {DONE, *REASONS}, 6)
+                status = wait_for(resolve, {DONE, *REASONS}, STEP_SECONDS)
                 break
             presses += 1
             if folder:
                 answer_moves(folder)
             else:
                 resolve.press(*button)
-            status = wait_for(resolve, {*REQUESTS, DONE, *REASONS} - {status}, 5)
+            status = wait_for(resolve, {*REQUESTS, DONE, *REASONS} - {status}, STEP_SECONDS)
         wait_until_finished(resolve, status)
         if status != DONE:
             raise ValueError(
