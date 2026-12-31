@@ -388,6 +388,62 @@ def check_delete_stretch() -> None:
     now("288-432")
 
 
+def check_delete_between_beats() -> None:
+    """At 29.97 frames per second, timecode runs behind real time, which music follows. Both must find their cuts."""
+    video = MEDIA / "long clip 29.97.mp4"
+    if not video.exists():
+        subprocess.run(
+            [imageio_ffmpeg.get_ffmpeg_exe(), "-v", "error", "-f", "lavfi", "-i", "testsrc=size=320x180:rate=30000/1001:duration=200",
+             "-f", "lavfi", "-i", "sine=frequency=440:duration=200", "-pix_fmt", "yuv420p", str(video)],
+            check=True, stdin=subprocess.DEVNULL,
+        )
+    # A script cannot give a timeline another rate than its project's, but an imported file brings its own.
+    empty = MEDIA / "empty 29.97.fcpxml"
+    empty.write_text("""<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE fcpxml>
+<fcpxml version="1.10"><resources><format id="r0" frameDuration="1001/30000s" width="1920" height="1080"/></resources>
+<library><event name="empty"><project name="empty"><sequence format="r0" duration="1001/30000s" tcStart="0s" tcFormat="NDF">
+<spine><gap name="Gap" offset="0s" start="0s" duration="1001/30000s"/></spine></sequence></project></event></library></fcpxml>
+""", encoding="utf-8")
+    build_timeline()  # Without a timeline, run() cannot report.
+
+    def start_again() -> None:
+        same(run(f"""
+            local pool = project:GetMediaPool()
+            local clip = pool:ImportMedia({{"{video.as_posix()}"}})[1]
+            local timeline = pool:ImportTimelineFromFile("{empty.as_posix()}", {{timelineName = "{time.monotonic_ns()}"}})
+            project:SetCurrentTimeline(timeline)
+            pool:AppendToTimeline({{{{mediaPoolItem = clip, startFrame = 0, endFrame = 5400, trackIndex = 1,
+                recordFrame = timeline:GetStartFrame()}}}})
+            resolve:OpenPage("edit")
+            report(timeline:GetSettings().timelineFrameRate)
+        """, 20), "29.97")
+        require_test_project()
+
+    def now(track: str) -> None:
+        same(layout(), {"V1": track, "A1": track})
+        require_test_project()
+
+    start_again()
+    server.cut_timeline_to_beat([30, 60, 120.5])
+    now("0-899 899-1798 1798-3611 3611-5400")
+    server.delete_clip(60, until_seconds=120.5, close_gap=False)
+    now("0-899 899-1798 3611-5400")
+    refused(lambda: live.delete(31, until=60), "both of its ends")
+    now("0-899 899-1798 3611-5400")
+    server.delete_clip(30, until_seconds=60)
+    now("0-899 2712-4501")
+
+    start_again()
+    live.cut(60)  # By timecode, as Resolve shows it above the viewer.
+    live.cut(120)
+    server.delete_clip(60, until_seconds=120)
+    now("0-1800 1800-3600")
+    server.cut_timeline_to_beat([90])
+    server.delete_clip(60, until_seconds=90)  # One end of each kind.
+    now("0-1800 1800-2703")
+
+
 def check_trim() -> None:
     build_timeline()
     add_overlay_and_music()
@@ -981,8 +1037,8 @@ def check_still_picture() -> None:
     assert 45 < frames[0] < 85 and frames[30] > frames[0] + 50 and frames[47] < 45, list(frames)
 
 
-CHECKS = [check_cut, check_cut_to_beat, check_delete, check_delete_by_place, check_delete_stretch, check_trim, check_zoom,
-          check_titles, check_title_letters, check_title_width, check_undo, check_undo_many, check_big_timeline, check_build,
+CHECKS = [check_cut, check_cut_to_beat, check_delete, check_delete_by_place, check_delete_stretch, check_delete_between_beats,
+          check_trim, check_zoom, check_titles, check_title_letters, check_title_width, check_undo, check_undo_many, check_big_timeline, check_build,
           check_still_picture]
 if "--local" in sys.argv:
     CHECKS = [check_local_model]

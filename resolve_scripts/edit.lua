@@ -73,6 +73,20 @@ local function clip_by_place()
     return clips[place], TOO_FEW
 end
 
+-- The frame of the cut at this time. Resolve shows timecode, which at 29.97 frames per second runs behind
+-- the real seconds that cuts to the beat and titles are made at. So if timecode finds no cut, try those.
+local function cut_at(seconds, fps)
+    local zero, rate = timeline:GetStartFrame(), tonumber(timeline:GetSettings().timelineFrameRate)
+    local shown, real = zero + math.floor(seconds * fps + 0.5), zero + math.floor(seconds * rate + 0.5)
+    local found = shown
+    for _, clip in ipairs(timeline:GetItemListInTrack("video", TRACK) or {}) do
+        local first, last = clip:GetStart(), clip:GetEnd()
+        if first == shown or last == shown then return shown end
+        if first == real or last == real then found = real end
+    end
+    return found
+end
+
 -- Every clip from one cut to another, or nil if there is no cut at one of them.
 local function clips_between(first, last)
     local found, starts, ends = {}, false, false
@@ -518,7 +532,8 @@ local function edit()
         return tracks and delete_clips({clip}, tracks) or LOCKED
     end
     if UNTIL then
-        local last = timeline:GetStartFrame() + math.floor(UNTIL * fps + 0.5)
+        local last = cut_at(UNTIL, fps)
+        cut = cut_at(SECONDS, fps)
         if last <= cut then return REVERSED end
         local clips = clips_between(cut, last)
         if not clips then return NOT_AT_CUTS end

@@ -38,7 +38,8 @@ can change them in Resolve. A word too long for the frame is made smaller, so th
 
 To cut to the music, say "cut this timeline to the beat of" and the song's file, and how many cuts you want. It
 suggests cuts first and makes them after your yes. If the song does not start together with the timeline, say
-where it starts. The cuts fall on the nearest frame to each hit, and the music itself stays whole.
+where it starts. The cuts fall on the nearest frame to each hit, and the music itself stays whole. To take out
+everything between two of those cuts, name their times, such as "delete everything from 30 to 60 seconds".
 
 Say "undo that" to take back the last edit, and again for the one before it. It takes back everything the edit did, so
 12 cuts to the beat go at once. It only knows edits made since the server started, and if anything else was done in

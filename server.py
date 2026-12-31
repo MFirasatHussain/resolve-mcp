@@ -202,6 +202,7 @@ def delete_clip(
     To delete everything between two cuts, however many clips that is, give the
     first cut as seconds and the second as until_seconds. Both must already be
     cuts, or the start or end of a clip, so call cut_timeline first if needed.
+    For cuts made with cut_timeline_to_beat, give the times it returned.
 
     With close_gap, later clips on that track and its sound's track move earlier
     to fill the hole. Set it to false when the user wants an empty space there,

@@ -56,6 +56,8 @@ Add names, such as `check_undo`, to run only those checks. Exit code 3 means the
   brings back the range that was marked then. Whatever renames the timeline, as `layout()` does, adds a step.
   Do not edit `edit.lua` while `live_check.py` runs: it is read for every edit.
   Each call that reads something from a clip takes about 0.1 ms, so do not read every clip in a loop: 650 clips take half a second.
+  In a project that already has a timeline, scripts could not set another frame rate, but an imported FCPXML brings its own.
+  At 29.97, timecode and real seconds drift apart by a frame every 33 seconds. Beats and titles use real seconds, other edits timecode.
   Generated video needs `-pix_fmt yuv420p`, or Resolve imports only its sound.
 
 ## Safety

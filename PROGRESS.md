@@ -3,6 +3,23 @@
 Newest first. Each run adds: what changed, why it was chosen, how it was tested, what
 is not proven, and anything to try by hand.
 
+## 2026-12-31: Fixed: deleting between two cuts made on the beat
+
+- **Why no new feature:** 5 features wait for review, so this run looked for a real bug in them instead.
+- **The bug:** the one suspected in the entry below. On a 29.97 timeline, cuts to the beat at 30, 60 and 120.5 seconds were made, but
+  "delete everything from 60 to 120.5 seconds" was refused, as if there were no cuts. Cuts to the beat count real seconds,
+  and a delete counted Resolve's timecode, which is 2 frames off after a minute and 4 after two.
+- **Changed:** `delete_clip` with `until_seconds` looks for each cut by timecode first, and then by real seconds.
+- **Tested in the real Resolve:** the new `check_delete_between_beats` was refused before the fix and passes after it. It covers
+  both ends on the beat, both by timecode, one of each, closed and open gaps, and a refusal where there is no cut.
+  Then every offline test and every check in `live_check.py` passed.
+- **Not proven:** 23.976 and 59.94, which have the same drift, real songs, and spoken requests.
+- **Known, not changed:** `cut_timeline` and `trim_clip` still count timecode, as Resolve shows it. So a cut "at 60 seconds"
+  and a title "at 60 seconds" are 2 frames apart at 29.97.
+- **Test runs:** someone was using the computer during part of this run. Two short live runs went ahead within a minute of
+  their input, because the idle time was printed and not waited for. Only the test project was touched. The final full
+  run waited for 10 minutes without input.
+
 ## 2026-12-31: Fixed: long words in big titles ran off the frame
 
 - **Why no new feature:** 5 features wait for review, so this run looked for a real bug in them instead.
