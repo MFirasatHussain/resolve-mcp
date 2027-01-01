@@ -3,6 +3,16 @@
 Newest first. Each run adds: what changed, why it was chosen, how it was tested, what
 is not proven, and anything to try by hand.
 
+## 2026-12-31: Bug run stopped early, nothing changed
+
+- **Why no new feature:** 5 features wait for review, so this run looked for a real bug in them instead.
+- **Stopped by Firasat** before a bug was confirmed, so no code changed. They also asked for `auto/dev` to be pushed.
+- **Tests:** every offline test passed. In the real Resolve, 13 checks passed, from `check_cut` to `check_undo_many`. Then
+  `check_big_timeline` failed: undoing a trim took 38 seconds, and its limit is 35. Someone used the computer during that run, which
+  may have slowed it, but that is not proven. `check_build` and `check_still_picture` did not run. Run these three first next time.
+- **Suspected, from reading the code only:** edits and undo may fail or refuse when Resolve shows another page, such as Color or Cut,
+  because no live check starts there. A title of several words at size 0.3 may also be too tall for a wide frame, because each word gets its own line.
+
 ## 2026-12-31: Fixed: deleting between two cuts made on the beat
 
 - **Why no new feature:** 5 features wait for review, so this run looked for a real bug in them instead.
